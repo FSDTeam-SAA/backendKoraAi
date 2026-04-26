@@ -5,12 +5,12 @@ export const sendEmail = async (to,subject, html) => {
     port: 587,
     secure: false,
     auth: {
-      user: 'arefinemon10@gmail.com',
+      user: 'arefinemon310@gmail.com',
       pass: 'tlqicxktcmdcgdfp',
     },
   });
   await transporter.sendMail({
-    from: 'arefinemon10@gmail.com', // sender address
+    from: 'arefinemon310@gmail.com', // sender address
     to,
     subject: subject? subject:  'Password change Link : change it by 10 minutes',
     html,
