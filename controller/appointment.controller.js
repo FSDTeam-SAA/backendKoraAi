@@ -365,8 +365,8 @@ export const createAppointment = catchAsync(async (req, res) => {
     });
 
     const result = await Appointment.findById(appointment._id)
-      .populate("client", "name email phoneNumber profileImage")
-      .populate("employee", "name email phoneNumber profileImage");
+      .populate("client", "name email phoneNumber")
+      .populate("employee", "name email phoneNumber");
 
     await createNotifications({
       recipient: employee,
@@ -385,17 +385,43 @@ export const createAppointment = catchAsync(async (req, res) => {
       },
     });
 
+    const responseData = {
+      _id: result._id,
+
+      client: {
+        _id: result.client._id,
+        name: result.client.name,
+        email: result.client.email,
+        phoneNumber: result.client.phoneNumber,
+      },
+
+      employee: {
+        _id: result.employee._id,
+        name: result.employee.name,
+        email: result.employee.email,
+        phoneNumber: result.employee.phoneNumber,
+      },
+
+      createdBy: result.createdBy,
+      appointmentDate: result.appointmentDate,
+      startTime: result.startTime,
+      endTime: result.endTime,
+      status: result.status,
+      // bookingNotes: result.bookingNotes,
+      createdAt: result.createdAt,
+      updatedAt: result.updatedAt,
+    };
+
     sendResponse(res, {
       statusCode: httpStatus.CREATED,
       success: true,
       message: "Appointment created successfully",
-      data: result,
+      data: responseData,
     });
   } catch (error) {
     throwDuplicateSlotError(error);
   }
 });
-
 // =========================
 // USER + EMPLOYEE: GET APPOINTMENTS
 // =========================
