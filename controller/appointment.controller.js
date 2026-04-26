@@ -1,0 +1,962 @@
+import mongoose from "mongoose";
+import httpStatus from "http-status";
+import Appointment from "../model/appointment.model.js";
+import User from "../model/user.model.js";
+import catchAsync from "../utils/catchAsync.js";
+import AppError from "../errors/AppError.js";
+import sendResponse from "../utils/sendResponse.js";
+import { createNotifications } from "../utils/notification.service.js";
+
+const isValidObjectId = (id) => mongoose.Types.ObjectId.isValid(id);
+
+const getDayRange = (date) => {
+  const start = new Date(date);
+  start.setHours(0, 0, 0, 0);
+
+  const end = new Date(date);
+  end.setHours(23, 59, 59, 999);
+
+  return { start, end };
+};
+
+const normalizeDateOnly = (dateValue) => {
+  const date = new Date(dateValue);
+
+  if (Number.isNaN(date.getTime())) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid appointment date");
+  }
+
+  date.setHours(0, 0, 0, 0);
+  return date;
+};
+
+const formatLocalDate = (date) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
+const parseTimeToDate = (timeString) => {
+  if (!timeString || typeof timeString !== "string") {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid time format");
+  }
+
+  const time = timeString.trim().toUpperCase();
+
+  const amPmMatch = time.match(/^(\d{1,2}):(\d{2})\s?(AM|PM)$/);
+
+  if (amPmMatch) {
+    let hours = parseInt(amPmMatch[1], 10);
+    const minutes = parseInt(amPmMatch[2], 10);
+    const period = amPmMatch[3];
+
+    if (hours < 1 || hours > 12 || minutes < 0 || minutes > 59) {
+      throw new AppError(httpStatus.BAD_REQUEST, "Invalid time format");
+    }
+
+    if (period === "PM" && hours !== 12) {
+      hours += 12;
+    }
+
+    if (period === "AM" && hours === 12) {
+      hours = 0;
+    }
+
+    const date = new Date();
+    date.setHours(hours, minutes, 0, 0);
+    return date;
+  }
+
+  const twentyFourHourMatch = time.match(/^(\d{1,2}):(\d{2})$/);
+
+  if (twentyFourHourMatch) {
+    const hours = parseInt(twentyFourHourMatch[1], 10);
+    const minutes = parseInt(twentyFourHourMatch[2], 10);
+
+    if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) {
+      throw new AppError(httpStatus.BAD_REQUEST, "Invalid time format");
+    }
+
+    const date = new Date();
+    date.setHours(hours, minutes, 0, 0);
+    return date;
+  }
+
+  throw new AppError(httpStatus.BAD_REQUEST, "Invalid time format");
+};
+
+const normalizeTimeString = (timeString) => {
+  const date = parseTimeToDate(timeString);
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  return `${hours}:${minutes}`;
+};
+
+const formatTime = (hours, minutes) => {
+  const hh = String(hours).padStart(2, "0");
+  const mm = String(minutes).padStart(2, "0");
+  return `${hh}:${mm}`;
+};
+
+const timeStringToMinutes = (timeString) => {
+  const normalized = normalizeTimeString(timeString);
+  const [hours, minutes] = normalized.split(":").map(Number);
+  return hours * 60 + minutes;
+};
+
+const minutesToTimeString = (minutes) => {
+  const hrs = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+  return `${String(hrs).padStart(2, "0")}:${String(mins).padStart(2, "0")}`;
+};
+
+const hasTimeOverlap = ({
+  existingStartTime,
+  existingEndTime,
+  newStartTime,
+  newEndTime,
+}) => {
+  const existingStart = timeStringToMinutes(existingStartTime);
+  const existingEnd = timeStringToMinutes(existingEndTime);
+  const newStart = timeStringToMinutes(newStartTime);
+  const newEnd = timeStringToMinutes(newEndTime);
+
+  return newStart < existingEnd && newEnd > existingStart;
+};
+
+const buildAppointmentSlotLabel = (appointment) => {
+  return `${formatLocalDate(new Date(appointment.appointmentDate))} at ${appointment.startTime}`;
+};
+
+const throwDuplicateSlotError = (error) => {
+  if (error?.code === 11000) {
+    throw new AppError(
+      httpStatus.BAD_REQUEST,
+      "This time range overlaps with an existing appointment"
+    );
+  }
+
+  throw error;
+};
+
+const checkSlotConflict = async ({
+  employee,
+  appointmentDate,
+  startTime,
+  endTime,
+  excludeAppointmentId = null,
+}) => {
+  const query = {
+    employee,
+    appointmentDate,
+    status: { $in: ["upcoming", "started", "ongoing", "rescheduled"] },
+  };
+
+  if (excludeAppointmentId) {
+    query._id = { $ne: excludeAppointmentId };
+  }
+
+  const existingAppointments = await Appointment.find(query).select(
+    "startTime endTime"
+  );
+
+  const conflict = existingAppointments.find((item) =>
+    hasTimeOverlap({
+      existingStartTime: item.startTime,
+      existingEndTime: item.endTime,
+      newStartTime: startTime,
+      newEndTime: endTime,
+    })
+  );
+
+  if (conflict) {
+    throw new AppError(
+      httpStatus.BAD_REQUEST,
+      "This time range overlaps with an existing appointment"
+    );
+  }
+};
+
+const checkActiveSessionConflict = async ({
+  employee,
+  excludeAppointmentId = null,
+}) => {
+  const query = {
+    employee,
+    status: { $in: ["started", "ongoing"] },
+  };
+
+  if (excludeAppointmentId) {
+    query._id = { $ne: excludeAppointmentId };
+  }
+
+  const activeSession = await Appointment.findOne(query);
+
+  if (activeSession) {
+    throw new AppError(
+      httpStatus.BAD_REQUEST,
+      "You already have an active session. Complete the current session before starting another one"
+    );
+  }
+};
+
+const validateEmployeeUser = async (employeeId) => {
+  if (!isValidObjectId(employeeId)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid employee id");
+  }
+
+  const employee = await User.findById(employeeId);
+
+  if (!employee || employee.role !== "employee") {
+    throw new AppError(httpStatus.NOT_FOUND, "Employee not found");
+  }
+
+  return employee;
+};
+
+// =========================
+// USER: GET AVAILABLE SLOTS
+// =========================
+export const getAvailableSlots = catchAsync(async (req, res) => {
+  const { employee, date } = req.query;
+
+  if (!employee || !date) {
+    throw new AppError(
+      httpStatus.BAD_REQUEST,
+      "employee and date are required"
+    );
+  }
+
+  await validateEmployeeUser(employee);
+
+  const appointmentDate = normalizeDateOnly(date);
+
+  const bookedAppointments = await Appointment.find({
+    employee,
+    appointmentDate,
+    status: { $in: ["upcoming", "started", "ongoing", "rescheduled"] },
+  })
+    .select("startTime endTime status")
+    .sort({ startTime: 1 });
+
+  const workingStart = timeStringToMinutes("09:00");
+  const workingEnd = timeStringToMinutes("18:00");
+
+  const normalizedAppointments = bookedAppointments
+    .map((item) => ({
+      startTime: normalizeTimeString(item.startTime),
+      endTime: normalizeTimeString(item.endTime),
+      startMinutes: timeStringToMinutes(item.startTime),
+      endMinutes: timeStringToMinutes(item.endTime),
+      status: item.status,
+    }))
+    .sort((a, b) => a.startMinutes - b.startMinutes);
+
+  const availableRanges = [];
+  let cursor = workingStart;
+
+  for (const item of normalizedAppointments) {
+    if (item.startMinutes > cursor) {
+      availableRanges.push({
+        startTime: minutesToTimeString(cursor),
+        endTime: minutesToTimeString(item.startMinutes),
+      });
+    }
+
+    if (item.endMinutes > cursor) {
+      cursor = item.endMinutes;
+    }
+  }
+
+  if (cursor < workingEnd) {
+    availableRanges.push({
+      startTime: minutesToTimeString(cursor),
+      endTime: minutesToTimeString(workingEnd),
+    });
+  }
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Available slots retrieved successfully",
+    data: {
+      employee,
+      date: formatLocalDate(appointmentDate),
+      workingHours: {
+        startTime: "09:00",
+        endTime: "18:00",
+      },
+      bookedAppointments: normalizedAppointments.map((item) => ({
+        startTime: item.startTime,
+        endTime: item.endTime,
+        status: item.status,
+      })),
+      availableRanges,
+    },
+  });
+});
+
+// =========================
+// USER: CREATE APPOINTMENT
+// =========================
+export const createAppointment = catchAsync(async (req, res) => {
+  if (req.user.role !== "user") {
+    throw new AppError(
+      httpStatus.FORBIDDEN,
+      "Only user can create appointment"
+    );
+  }
+
+  const { employee, appointmentDate, startTime, endTime, bookingNotes } =
+    req.body;
+
+  if (!employee || !appointmentDate || !startTime || !endTime) {
+    throw new AppError(
+      httpStatus.BAD_REQUEST,
+      "employee, appointmentDate, startTime and endTime are required"
+    );
+  }
+
+  await validateEmployeeUser(employee);
+
+  const appointmentDateObj = normalizeDateOnly(appointmentDate);
+
+  const normalizedStartTime = normalizeTimeString(startTime);
+  const normalizedEndTime = normalizeTimeString(endTime);
+
+  const startTimeMinutes = timeStringToMinutes(normalizedStartTime);
+  const endTimeMinutes = timeStringToMinutes(normalizedEndTime);
+
+  if (endTimeMinutes <= startTimeMinutes) {
+    throw new AppError(
+      httpStatus.BAD_REQUEST,
+      "End time must be greater than start time"
+    );
+  }
+
+  const workingStart = timeStringToMinutes("09:00");
+  const workingEnd = timeStringToMinutes("18:00");
+
+  if (startTimeMinutes < workingStart || endTimeMinutes > workingEnd) {
+    throw new AppError(
+      httpStatus.BAD_REQUEST,
+      "Appointment time must be within working hours (09:00 - 18:00)"
+    );
+  }
+
+  await checkSlotConflict({
+    employee,
+    appointmentDate: appointmentDateObj,
+    startTime: normalizedStartTime,
+    endTime: normalizedEndTime,
+  });
+
+  try {
+    const appointment = await Appointment.create({
+      client: req.user._id,
+      employee,
+      createdBy: req.user._id,
+      appointmentDate: appointmentDateObj,
+      startTime: normalizedStartTime,
+      endTime: normalizedEndTime,
+      bookingNotes: bookingNotes?.trim() || "",
+      status: "upcoming",
+    });
+
+    const result = await Appointment.findById(appointment._id)
+      .populate("client", "name email phoneNumber profileImage")
+      .populate("employee", "name email phoneNumber profileImage");
+
+    await createNotifications({
+      recipient: employee,
+      sender: req.user._id,
+      type: "appointment",
+      title: "New appointment booked",
+      body: `${req.user.name} booked ${buildAppointmentSlotLabel(result)}`,
+      link: `/appointment/${result._id}`,
+      reference: result._id,
+      referenceModel: "Appointment",
+      metadata: {
+        status: result.status,
+        appointmentDate: formatLocalDate(new Date(result.appointmentDate)),
+        startTime: result.startTime,
+        endTime: result.endTime,
+      },
+    });
+
+    sendResponse(res, {
+      statusCode: httpStatus.CREATED,
+      success: true,
+      message: "Appointment created successfully",
+      data: result,
+    });
+  } catch (error) {
+    throwDuplicateSlotError(error);
+  }
+});
+
+// =========================
+// USER + EMPLOYEE: GET APPOINTMENTS
+// =========================
+export const getAppointments = catchAsync(async (req, res) => {
+  const { status = "all", date, limit } = req.query;
+
+  const query = {};
+
+  if (req.user.role === "user") {
+    query.client = req.user._id;
+  } else if (req.user.role === "employee") {
+    query.employee = req.user._id;
+  }
+
+  if (status !== "all") {
+    query.status = status;
+  }
+
+  if (date) {
+    const { start, end } = getDayRange(date);
+
+    query.appointmentDate = {
+      $gte: start,
+      $lte: end,
+    };
+  }
+
+  if (status === "upcoming") {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    query.appointmentDate = {
+      ...(query.appointmentDate || {}),
+      $gte: today,
+    };
+  }
+
+  const populateField =
+    req.user.role === "user"
+      ? { path: "employee", select: "name email phoneNumber profileImage" }
+      : { path: "client", select: "name email phoneNumber profileImage" };
+
+  let appointmentsQuery = Appointment.find(query)
+    .populate(populateField)
+    .sort({ appointmentDate: 1, startTime: 1 });
+
+  if (limit) {
+    appointmentsQuery = appointmentsQuery.limit(Number(limit));
+  }
+
+  const appointments = await appointmentsQuery;
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Appointments retrieved successfully",
+    data: appointments,
+  });
+});
+
+// =========================
+// USER + EMPLOYEE: GET SINGLE APPOINTMENT
+// =========================
+export const getSingleAppointment = catchAsync(async (req, res) => {
+  const { id } = req.params;
+
+  if (!isValidObjectId(id)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid appointment id");
+  }
+
+  const appointment = await Appointment.findById(id)
+    .populate("client", "name email phoneNumber profileImage")
+    .populate("employee", "name email phoneNumber profileImage")
+    .populate("createdBy", "name email role")
+    .populate("cancelledBy", "name email role");
+
+  if (!appointment) {
+    throw new AppError(httpStatus.NOT_FOUND, "Appointment not found");
+  }
+
+  const isClient =
+    appointment.client._id.toString() === req.user._id.toString();
+  const isEmployee =
+    appointment.employee._id.toString() === req.user._id.toString();
+
+  if (!isClient && !isEmployee) {
+    throw new AppError(
+      httpStatus.FORBIDDEN,
+      "You are not authorized to view this appointment"
+    );
+  }
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Appointment details retrieved successfully",
+    data: appointment,
+  });
+});
+
+// =========================
+// USER + EMPLOYEE: UPDATE APPOINTMENT
+// =========================
+export const updateAppointment = catchAsync(async (req, res) => {
+  const { id } = req.params;
+  const {
+    appointmentDate,
+    startTime,
+    endTime,
+    status,
+    internalNotes,
+    aiSummary,
+  } = req.body;
+
+  if (!isValidObjectId(id)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid appointment id");
+  }
+
+  const appointment = await Appointment.findById(id);
+
+  if (!appointment) {
+    throw new AppError(httpStatus.NOT_FOUND, "Appointment not found");
+  }
+
+  const isClient = appointment.client.toString() === req.user._id.toString();
+  const isEmployee = appointment.employee.toString() === req.user._id.toString();
+  const previousStatus = appointment.status;
+  const isRescheduleRequest = Boolean(appointmentDate || startTime || endTime);
+
+  if (!isClient && !isEmployee) {
+    throw new AppError(
+      httpStatus.FORBIDDEN,
+      "You are not authorized to update this appointment"
+    );
+  }
+
+  // USER ACTIONS
+  if (isClient) {
+    if (appointmentDate || startTime || endTime) {
+      if (!appointmentDate || !startTime || !endTime) {
+        throw new AppError(
+          httpStatus.BAD_REQUEST,
+          "appointmentDate, startTime and endTime are required for reschedule"
+        );
+      }
+
+      if (
+        ["completed", "cancelled", "started", "ongoing", "no_show"].includes(
+          appointment.status
+        )
+      ) {
+        throw new AppError(
+          httpStatus.BAD_REQUEST,
+          `Cannot reschedule a ${appointment.status} appointment`
+        );
+      }
+
+      const newDate = normalizeDateOnly(appointmentDate);
+      const normalizedStartTime = normalizeTimeString(startTime);
+      const normalizedEndTime = normalizeTimeString(endTime);
+
+      const startTimeMinutes = timeStringToMinutes(normalizedStartTime);
+      const endTimeMinutes = timeStringToMinutes(normalizedEndTime);
+
+      if (endTimeMinutes <= startTimeMinutes) {
+        throw new AppError(
+          httpStatus.BAD_REQUEST,
+          "End time must be greater than start time"
+        );
+      }
+
+      const workingStart = timeStringToMinutes("09:00");
+      const workingEnd = timeStringToMinutes("18:00");
+
+      if (startTimeMinutes < workingStart || endTimeMinutes > workingEnd) {
+        throw new AppError(
+          httpStatus.BAD_REQUEST,
+          "Appointment time must be within working hours (09:00 - 18:00)"
+        );
+      }
+
+      await checkSlotConflict({
+        employee: appointment.employee,
+        appointmentDate: newDate,
+        startTime: normalizedStartTime,
+        endTime: normalizedEndTime,
+        excludeAppointmentId: appointment._id,
+      });
+
+      appointment.rescheduledFromDate = appointment.appointmentDate;
+      appointment.rescheduledFromStartTime = appointment.startTime;
+      appointment.rescheduledFromEndTime = appointment.endTime;
+      appointment.appointmentDate = newDate;
+      appointment.startTime = normalizedStartTime;
+      appointment.endTime = normalizedEndTime;
+      appointment.status = "rescheduled";
+      appointment.startedAt = null;
+      appointment.ongoingAt = null;
+      appointment.completedAt = null;
+      appointment.cancelledAt = null;
+      appointment.cancelledBy = null;
+    }
+
+    if (status === "cancelled") {
+      if (
+        ["completed", "cancelled", "started", "ongoing", "no_show"].includes(
+          appointment.status
+        )
+      ) {
+        throw new AppError(
+          httpStatus.BAD_REQUEST,
+          `Cannot cancel a ${appointment.status} appointment`
+        );
+      }
+
+      appointment.status = "cancelled";
+      appointment.cancelledAt = new Date();
+      appointment.cancelledBy = req.user._id;
+    }
+
+    if (
+      status &&
+      ["started", "ongoing", "completed", "no_show", "upcoming"].includes(status)
+    ) {
+      throw new AppError(
+        httpStatus.FORBIDDEN,
+        "User cannot perform this status update"
+      );
+    }
+
+    if (typeof internalNotes === "string" || typeof aiSummary === "string") {
+      throw new AppError(
+        httpStatus.FORBIDDEN,
+        "User cannot update internal notes or AI summary"
+      );
+    }
+  }
+
+  // EMPLOYEE ACTIONS
+  if (isEmployee) {
+    if (appointmentDate || startTime || endTime) {
+      throw new AppError(
+        httpStatus.FORBIDDEN,
+        "Employee cannot reschedule appointment from this flow"
+      );
+    }
+
+    if (status) {
+      const allowedStatuses = [
+        "started",
+        "ongoing",
+        "completed",
+        "cancelled",
+        "no_show",
+        "upcoming",
+      ];
+
+      if (!allowedStatuses.includes(status)) {
+        throw new AppError(httpStatus.BAD_REQUEST, "Invalid status");
+      }
+
+      if (status === "started") {
+        if (!["upcoming", "rescheduled"].includes(appointment.status)) {
+          throw new AppError(
+            httpStatus.BAD_REQUEST,
+            "Only booked appointment can be started"
+          );
+        }
+
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+
+        const appointmentDay = new Date(appointment.appointmentDate);
+        appointmentDay.setHours(0, 0, 0, 0);
+
+        if (appointmentDay.getTime() !== today.getTime()) {
+          throw new AppError(
+            httpStatus.BAD_REQUEST,
+            "Session can only be started on appointment day"
+          );
+        }
+
+        const now = new Date();
+        const nowMinutes = now.getHours() * 60 + now.getMinutes();
+        const scheduledStartMinutes = timeStringToMinutes(appointment.startTime);
+
+        if (nowMinutes < scheduledStartMinutes) {
+          throw new AppError(
+            httpStatus.BAD_REQUEST,
+            "Cannot start session before scheduled time"
+          );
+        }
+
+        await checkActiveSessionConflict({
+          employee: appointment.employee,
+          excludeAppointmentId: appointment._id,
+        });
+
+        appointment.status = "started";
+        appointment.startedAt = new Date();
+        appointment.ongoingAt = null;
+        appointment.completedAt = null;
+        appointment.cancelledAt = null;
+        appointment.cancelledBy = null;
+      }
+
+      if (status === "ongoing") {
+        if (appointment.status !== "started") {
+          throw new AppError(
+            httpStatus.BAD_REQUEST,
+            "Only started appointment can be moved to ongoing"
+          );
+        }
+
+        appointment.status = "ongoing";
+        appointment.ongoingAt = new Date();
+      }
+
+      if (status === "completed") {
+        if (appointment.status !== "ongoing") {
+          throw new AppError(
+            httpStatus.BAD_REQUEST,
+            "Only ongoing appointment can be completed"
+          );
+        }
+
+        appointment.status = "completed";
+        appointment.completedAt = new Date();
+      }
+
+      if (status === "cancelled") {
+        if (
+          ["completed", "cancelled", "no_show"].includes(appointment.status)
+        ) {
+          throw new AppError(
+            httpStatus.BAD_REQUEST,
+            `Cannot cancel a ${appointment.status} appointment`
+          );
+        }
+
+        appointment.status = "cancelled";
+        appointment.cancelledAt = new Date();
+        appointment.cancelledBy = req.user._id;
+      }
+
+      if (status === "no_show") {
+        if (!["upcoming", "rescheduled"].includes(appointment.status)) {
+          throw new AppError(
+            httpStatus.BAD_REQUEST,
+            "Only booked appointment can be marked as no show"
+          );
+        }
+
+        appointment.status = "no_show";
+      }
+
+      if (status === "upcoming") {
+        throw new AppError(
+          httpStatus.BAD_REQUEST,
+          "Employee cannot reset appointment to upcoming"
+        );
+      }
+    }
+
+    if (typeof internalNotes === "string") {
+      appointment.internalNotes = internalNotes.trim();
+    }
+
+    if (typeof aiSummary === "string") {
+      appointment.aiSummary = aiSummary.trim();
+    }
+  }
+
+  try {
+    await appointment.save();
+  } catch (error) {
+    throwDuplicateSlotError(error);
+  }
+
+  const result = await Appointment.findById(appointment._id)
+    .populate("client", "name email phoneNumber profileImage")
+    .populate("employee", "name email phoneNumber profileImage");
+
+  if (isClient) {
+    if (result.status === "cancelled") {
+      await createNotifications({
+        recipient: result.employee._id,
+        sender: req.user._id,
+        type: "appointment",
+        title: "Appointment cancelled",
+        body: `${req.user.name} cancelled ${buildAppointmentSlotLabel(result)}`,
+        link: `/appointment/${result._id}`,
+        reference: result._id,
+        referenceModel: "Appointment",
+        metadata: {
+          status: result.status,
+        },
+      });
+    } else if (isRescheduleRequest) {
+      await createNotifications({
+        recipient: result.employee._id,
+        sender: req.user._id,
+        type: "appointment",
+        title: "Appointment rescheduled",
+        body: `${req.user.name} moved the appointment to ${buildAppointmentSlotLabel(result)}`,
+        link: `/appointment/${result._id}`,
+        reference: result._id,
+        referenceModel: "Appointment",
+        metadata: {
+          status: result.status,
+          appointmentDate: formatLocalDate(new Date(result.appointmentDate)),
+          startTime: result.startTime,
+          endTime: result.endTime,
+        },
+      });
+    }
+  }
+
+  if (isEmployee && previousStatus !== result.status) {
+    await createNotifications({
+      recipient: result.client._id,
+      sender: req.user._id,
+      type: "appointment",
+      title: `Appointment ${result.status.replace("_", " ")}`,
+      body: `${req.user.name} updated your appointment to ${result.status} for ${buildAppointmentSlotLabel(result)}`,
+      link: `/appointment/${result._id}`,
+      reference: result._id,
+      referenceModel: "Appointment",
+      metadata: {
+        previousStatus,
+        status: result.status,
+      },
+    });
+  }
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Appointment updated successfully",
+    data: result,
+  });
+});
+
+// =========================
+// EMPLOYEE: GET CALENDAR
+// =========================
+export const getAppointmentCalendar = catchAsync(async (req, res) => {
+  if (req.user.role !== "employee") {
+    throw new AppError(
+      httpStatus.FORBIDDEN,
+      "Only employee can access calendar"
+    );
+  }
+
+  const { month, year } = req.query;
+
+  if (!month || !year) {
+    throw new AppError(httpStatus.BAD_REQUEST, "month and year are required");
+  }
+
+  const monthNum = Number(month);
+  const yearNum = Number(year);
+
+  if (
+    Number.isNaN(monthNum) ||
+    Number.isNaN(yearNum) ||
+    monthNum < 1 ||
+    monthNum > 12
+  ) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid month or year");
+  }
+
+  const startDate = new Date(yearNum, monthNum - 1, 1);
+  const endDate = new Date(yearNum, monthNum, 0, 23, 59, 59, 999);
+
+  const appointments = await Appointment.find({
+    employee: req.user._id,
+    appointmentDate: {
+      $gte: startDate,
+      $lte: endDate,
+    },
+    status: { $ne: "cancelled" },
+  }).select("appointmentDate status");
+
+  const data = appointments.map((item) => {
+    const d = new Date(item.appointmentDate);
+
+    return {
+      date: d.getDate(),
+      fullDate: formatLocalDate(d),
+      status: item.status,
+    };
+  });
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Calendar overview retrieved successfully",
+    data,
+  });
+});
+
+// =========================
+// EMPLOYEE: GET DAILY BRIEFING
+// =========================
+export const getDailyBriefing = catchAsync(async (req, res) => {
+  if (req.user.role !== "employee") {
+    throw new AppError(
+      httpStatus.FORBIDDEN,
+      "Only employee can access daily briefing"
+    );
+  }
+
+  const today = new Date();
+  const { start, end } = getDayRange(today);
+
+  const appointments = await Appointment.find({
+    employee: req.user._id,
+    appointmentDate: {
+      $gte: start,
+      $lte: end,
+    },
+    status: {
+      $in: ["upcoming", "rescheduled", "started", "ongoing", "completed"],
+    },
+  })
+    .populate("client", "name email phoneNumber profileImage")
+    .sort({ startTime: 1 });
+
+  const totalAppointments = appointments.length;
+
+  const urgentAppointments = appointments.filter(
+    (item) => item.isUrgent === true || item.priority === "urgent"
+  ).length;
+
+  const firstAppointment =
+    appointments.find((item) =>
+      ["upcoming", "rescheduled", "started", "ongoing"].includes(item.status)
+    ) || null;
+
+  let description = "You have no appointments scheduled for today.";
+
+  if (firstAppointment) {
+    const clientName = firstAppointment.client?.name || "your client";
+    description = `Your first appointment starts at ${firstAppointment.startTime} with ${clientName}. Traffic is light today, so you're on schedule.`;
+  }
+
+  const urgentText =
+    urgentAppointments > 0
+      ? `${totalAppointments} appointments today, ${urgentAppointments} urgent`
+      : `${totalAppointments} appointments today`;
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Daily briefing retrieved successfully",
+    data: {
+      title: "Daily Briefing",
+      subtitle: urgentText,
+      description,
+      buttonText: "See Details",
+    },
+  });
+});

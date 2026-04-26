@@ -1,0 +1,153 @@
+import mongoose, { Schema } from "mongoose";
+import bcrypt from "bcryptjs";
+
+const userSchema = new Schema(
+  {
+    name: { type: String, required: true, trim: true },
+
+    email: {
+      type: String,
+      required: true,
+      unique: true,
+      lowercase: true,
+      trim: true,
+    },
+
+    phoneNumber: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+
+    password: {
+      type: String,
+      required: true,
+      minlength: 6,
+      select: false,
+    },
+
+    role: {
+      type: String,
+      enum: ["user", "admin", "employee"],
+      default: "user",
+    },
+
+    service: {
+      type: String,
+      enum: [
+        "Residential",
+        "Retail",
+        "Commercial Spa Service",
+        "Vacation rental",
+        "Religious Institution",
+        "Health Clubs & Fitness Center",
+        "Professional Sports Teams",
+        "Manufacture Warranty",
+        "Insurance Repair",
+      ],
+    },
+
+    shiftStartTime: {
+      type: String,
+      default: "10:00 AM",
+    },
+
+    shiftEndTime: {
+      type: String,
+      default: "1:00 PM",
+    },
+
+    refreshToken: {
+      type: String,
+      default: "",
+    },
+
+    // Email verification OTP
+    otp: {
+      code: String,
+      expiresAt: Date,
+    },
+
+    // Reset password OTP
+    resetPasswordOtp: {
+      code: String,
+      expiresAt: Date,
+    },
+
+    verificationInfo: {
+      verified: {
+        type: Boolean,
+        default: false,
+      },
+    },
+
+    profileImage: {
+      public_id: { type: String, default: "" },
+      url: { type: String, default: "" },
+    },
+  },
+  { timestamps: true }
+);
+
+// Hash password
+userSchema.pre("save", async function () {
+  if (!this.isModified("password")) return;
+
+  const salt = await bcrypt.genSalt(10);
+  this.password = await bcrypt.hash(this.password, salt);
+});
+
+// Compare password
+userSchema.methods.comparePassword = function (pass) {
+  return bcrypt.compare(pass, this.password);
+};
+
+// Email verification OTP methods
+userSchema.methods.setOTP = function (code, min = 5) {
+  this.otp = {
+    code,
+    expiresAt: new Date(Date.now() + min * 60 * 1000),
+  };
+};
+
+userSchema.methods.isOTPValid = function (code) {
+  return this.otp?.code === code && this.otp?.expiresAt > new Date();
+};
+
+userSchema.methods.clearOTP = function () {
+  this.otp = {
+    code: null,
+    expiresAt: null,
+  };
+};
+
+// Reset password OTP methods
+userSchema.methods.setResetPasswordOTP = function (code, min = 5) {
+  this.resetPasswordOtp = {
+    code,
+    expiresAt: new Date(Date.now() + min * 60 * 1000),
+  };
+};
+
+userSchema.methods.isResetPasswordOTPValid = function (code) {
+  return (
+    this.resetPasswordOtp?.code === code &&
+    this.resetPasswordOtp?.expiresAt > new Date()
+  );
+};
+
+userSchema.methods.clearResetPasswordOTP = function () {
+  this.resetPasswordOtp = {
+    code: null,
+    expiresAt: null,
+  };
+};
+
+// Static
+userSchema.statics.findByEmail = function (email) {
+  return this.findOne({ email: email.toLowerCase().trim() });
+};
+
+const User = mongoose.model("User", userSchema);
+
+export default User;
