@@ -876,13 +876,16 @@ export const getDailyBriefing = catchAsync(async (req, res) => {
   }
 
   const today = new Date();
-  const { start, end } = getDayRange(today);
+  // Use separate date objects to calculate start and end of the day
+  const startOfDay = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 0, 0, 0, 0); // Start at midnight
+  const endOfDay = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59, 59, 999); // End just before midnight
+
 
   const appointments = await Appointment.find({
     employee: req.user._id,
     appointmentDate: {
-      $gte: start,
-      $lte: end,
+      $gte: startOfDay, // Start of the day
+      $lte: endOfDay,   // End of the day
     },
     status: {
       $in: ["upcoming", "rescheduled", "started", "ongoing", "completed"],
@@ -890,6 +893,8 @@ export const getDailyBriefing = catchAsync(async (req, res) => {
   })
     .populate("client", "name email phoneNumber profileImage")
     .sort({ startTime: 1 });
+
+  
 
   const totalAppointments = appointments.length;
 
