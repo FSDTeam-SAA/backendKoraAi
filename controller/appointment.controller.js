@@ -93,12 +93,6 @@ const normalizeTimeString = (timeString) => {
   return `${hours}:${minutes}`;
 };
 
-const formatTime = (hours, minutes) => {
-  const hh = String(hours).padStart(2, "0");
-  const mm = String(minutes).padStart(2, "0");
-  return `${hh}:${mm}`;
-};
-
 const timeStringToMinutes = (timeString) => {
   const normalized = normalizeTimeString(timeString);
   const [hours, minutes] = normalized.split(":").map(Number);
@@ -178,18 +172,11 @@ const checkSlotConflict = async ({
   }
 };
 
-const checkActiveSessionConflict = async ({
-  employee,
-  excludeAppointmentId = null,
-}) => {
+const checkActiveSessionConflict = async (employee) => {
   const query = {
     employee,
     status: { $in: ["started", "ongoing"] },
   };
-
-  if (excludeAppointmentId) {
-    query._id = { $ne: excludeAppointmentId };
-  }
 
   const activeSession = await Appointment.findOne(query);
 
@@ -240,40 +227,47 @@ export const getAvailableSlots = catchAsync(async (req, res) => {
     .select("startTime endTime status")
     .sort({ startTime: 1 });
 
-  const workingStart = timeStringToMinutes("09:00");
-  const workingEnd = timeStringToMinutes("18:00");
-
   const normalizedAppointments = bookedAppointments
     .map((item) => ({
       startTime: normalizeTimeString(item.startTime),
       endTime: normalizeTimeString(item.endTime),
-      startMinutes: timeStringToMinutes(item.startTime),
-      endMinutes: timeStringToMinutes(item.endTime),
       status: item.status,
     }))
-    .sort((a, b) => a.startMinutes - b.startMinutes);
+    .sort((a, b) => timeStringToMinutes(a.startTime) - timeStringToMinutes(b.startTime));
 
   const availableRanges = [];
-  let cursor = workingStart;
+  let cursor = timeStringToMinutes("08:00"); // Start at 8:00 AM
 
-  for (const item of normalizedAppointments) {
-    if (item.startMinutes > cursor) {
+  // Only allow bookings between 08:00 AM to 05:00 PM
+  const workingEndTime = timeStringToMinutes("17:00"); // End at 5:00 PM
+
+  if (normalizedAppointments.length === 0) {
+    // If no appointments are booked, return the full available time from 8 AM to 5 PM
+    availableRanges.push({
+      startTime: "08:00",
+      endTime: "17:00",
+    });
+  } else {
+    // Loop through the existing appointments to find available gaps
+    for (const item of normalizedAppointments) {
+      // If there is available time before the next booked appointment
+      if (timeStringToMinutes(item.startTime) > cursor) {
+        availableRanges.push({
+          startTime: minutesToTimeString(cursor),
+          endTime: item.startTime,
+        });
+      }
+      // Update cursor to the end of the current appointment
+      cursor = timeStringToMinutes(item.endTime);
+    }
+
+    // Add remaining available time after the last booked appointment until 5:00 PM
+    if (cursor < workingEndTime) {
       availableRanges.push({
         startTime: minutesToTimeString(cursor),
-        endTime: minutesToTimeString(item.startMinutes),
+        endTime: "17:00",
       });
     }
-
-    if (item.endMinutes > cursor) {
-      cursor = item.endMinutes;
-    }
-  }
-
-  if (cursor < workingEnd) {
-    availableRanges.push({
-      startTime: minutesToTimeString(cursor),
-      endTime: minutesToTimeString(workingEnd),
-    });
   }
 
   sendResponse(res, {
@@ -283,15 +277,6 @@ export const getAvailableSlots = catchAsync(async (req, res) => {
     data: {
       employee,
       date: formatLocalDate(appointmentDate),
-      workingHours: {
-        startTime: "09:00",
-        endTime: "18:00",
-      },
-      bookedAppointments: normalizedAppointments.map((item) => ({
-        startTime: item.startTime,
-        endTime: item.endTime,
-        status: item.status,
-      })),
       availableRanges,
     },
   });
@@ -321,7 +306,6 @@ export const createAppointment = catchAsync(async (req, res) => {
   await validateEmployeeUser(employee);
 
   const appointmentDateObj = normalizeDateOnly(appointmentDate);
-
   const normalizedStartTime = normalizeTimeString(startTime);
   const normalizedEndTime = normalizeTimeString(endTime);
 
@@ -332,16 +316,6 @@ export const createAppointment = catchAsync(async (req, res) => {
     throw new AppError(
       httpStatus.BAD_REQUEST,
       "End time must be greater than start time"
-    );
-  }
-
-  const workingStart = timeStringToMinutes("09:00");
-  const workingEnd = timeStringToMinutes("18:00");
-
-  if (startTimeMinutes < workingStart || endTimeMinutes > workingEnd) {
-    throw new AppError(
-      httpStatus.BAD_REQUEST,
-      "Appointment time must be within working hours (09:00 - 18:00)"
     );
   }
 
@@ -361,13 +335,15 @@ export const createAppointment = catchAsync(async (req, res) => {
       startTime: normalizedStartTime,
       endTime: normalizedEndTime,
       bookingNotes: bookingNotes?.trim() || "",
-      status: "upcoming",
+      status: "upcoming", // Status should be "upcoming" when the appointment is created
+      // Fields like startedAt, ongoingAt, etc., should remain null until the status is updated.
     });
 
     const result = await Appointment.findById(appointment._id)
       .populate("client", "name email phoneNumber")
       .populate("employee", "name email phoneNumber");
 
+    // Send notifications only when appointment is created
     await createNotifications({
       recipient: employee,
       sender: req.user._id,
@@ -385,43 +361,17 @@ export const createAppointment = catchAsync(async (req, res) => {
       },
     });
 
-    const responseData = {
-      _id: result._id,
-
-      client: {
-        _id: result.client._id,
-        name: result.client.name,
-        email: result.client.email,
-        phoneNumber: result.client.phoneNumber,
-      },
-
-      employee: {
-        _id: result.employee._id,
-        name: result.employee.name,
-        email: result.employee.email,
-        phoneNumber: result.employee.phoneNumber,
-      },
-
-      createdBy: result.createdBy,
-      appointmentDate: result.appointmentDate,
-      startTime: result.startTime,
-      endTime: result.endTime,
-      status: result.status,
-      // bookingNotes: result.bookingNotes,
-      createdAt: result.createdAt,
-      updatedAt: result.updatedAt,
-    };
-
     sendResponse(res, {
       statusCode: httpStatus.CREATED,
       success: true,
       message: "Appointment created successfully",
-      data: responseData,
+      data: result,
     });
   } catch (error) {
     throwDuplicateSlotError(error);
   }
 });
+
 // =========================
 // USER + EMPLOYEE: GET APPOINTMENTS
 // =========================
@@ -590,16 +540,6 @@ export const updateAppointment = catchAsync(async (req, res) => {
         throw new AppError(
           httpStatus.BAD_REQUEST,
           "End time must be greater than start time"
-        );
-      }
-
-      const workingStart = timeStringToMinutes("09:00");
-      const workingEnd = timeStringToMinutes("18:00");
-
-      if (startTimeMinutes < workingStart || endTimeMinutes > workingEnd) {
-        throw new AppError(
-          httpStatus.BAD_REQUEST,
-          "Appointment time must be within working hours (09:00 - 18:00)"
         );
       }
 
