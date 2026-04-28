@@ -7,6 +7,18 @@ import AppError from "../errors/AppError.js";
 import sendResponse from "../utils/sendResponse.js";
 import { createNotifications } from "../utils/notification.service.js";
 
+
+const timeToMin = (t) => {
+  const [h, m] = t.split(":").map(Number);
+  return h * 60 + m;
+};
+
+const minToTime = (m) => {
+  const h = String(Math.floor(m / 60)).padStart(2, "0");
+  const mm = String(m % 60).padStart(2, "0");
+  return `${h}:${mm}`;
+};
+
 const isValidObjectId = (id) => mongoose.Types.ObjectId.isValid(id);
 
 const getDayRange = (date) => {
@@ -932,14 +944,12 @@ export const getDailyBriefing = catchAsync(async (req, res) => {
   });
 });
 
+
 export const getAllEmployees = catchAsync(async (req, res) => {
   const { search, limit = 50, page = 1 } = req.query;
 
-  const query = {
-    role: "employee",
-  };
+  const query = { role: "employee" };
 
-  // optional search (name/email/phone)
   if (search) {
     query.$or = [
       { name: { $regex: search, $options: "i" } },
@@ -958,18 +968,81 @@ export const getAllEmployees = catchAsync(async (req, res) => {
 
   const total = await User.countDocuments(query);
 
+  // =========================
+  // DATE RANGE: TODAY + NEXT DAY
+  // =========================
+  const dates = [];
+  for (let i = 0; i < 2; i++) {
+    const d = new Date();
+    d.setDate(d.getDate() + i);
+    dates.push(d);
+  }
+
+  const WORK_START = "08:00";
+  const WORK_END = "17:00";
+
+  const resultEmployees = await Promise.all(
+    employees.map(async (emp) => {
+      const employeeSlots = {};
+
+      for (const date of dates) {
+        const dayKey = date.toISOString().split("T")[0];
+
+        const bookings = await Appointment.find({
+          employee: emp._id,
+          status: { $in: ["upcoming", "rescheduled", "started", "ongoing"] },
+          appointmentDate: {
+            $gte: new Date(date.setHours(0, 0, 0, 0)),
+            $lte: new Date(date.setHours(23, 59, 59, 999)),
+          },
+        }).select("startTime endTime");
+
+        // convert to minutes
+        const busy = bookings
+          .map((b) => ({
+            start: timeToMin(b.startTime),
+            end: timeToMin(b.endTime),
+          }))
+          .sort((a, b) => a.start - b.start);
+
+        const free = [];
+        let cursor = timeToMin(WORK_START);
+        const end = timeToMin(WORK_END);
+
+        for (const b of busy) {
+          if (b.start > cursor) {
+            free.push({
+              startTime: minToTime(cursor),
+              endTime: minToTime(b.start),
+            });
+          }
+          cursor = Math.max(cursor, b.end);
+        }
+
+        if (cursor < end) {
+          free.push({
+            startTime: minToTime(cursor),
+            endTime: minToTime(end),
+          });
+        }
+
+        employeeSlots[dayKey] = free;
+      }
+
+      return {
+        _id: emp._id,
+        name: emp.name,
+        availableSlots: employeeSlots,
+      };
+    })
+  );
+
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: "Employees retrieved successfully",
+    message: "Employees available slots retrieved successfully",
     data: {
-      employees,
-      pagination: {
-        total,
-        page: Number(page),
-        limit: Number(limit),
-        totalPages: Math.ceil(total / limit),
-      },
+      employees: resultEmployees,
     },
   });
 });
