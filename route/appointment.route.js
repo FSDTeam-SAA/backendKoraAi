@@ -7,7 +7,9 @@ import {
   updateAppointment,
   getAppointmentCalendar,
   getAvailableSlots,
-  getDailyBriefing
+  getDailyBriefing,
+  getAllEmployees,
+  getMyBookings
 } from "../controller/appointment.controller.js";
 
 const router = express.Router();
@@ -20,6 +22,8 @@ router.get("/available-slots", protect, getAvailableSlots);
 
 // Shared
 router.get("/", protect, getAppointments);
+router.get("/employees", protect, getAllEmployees);
+router.get("/my-bookings", protect, getMyBookings);
 
 // Employee only
 router.get("/employee/calendar", protect, getAppointmentCalendar);

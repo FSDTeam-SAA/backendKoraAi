@@ -931,3 +931,92 @@ export const getDailyBriefing = catchAsync(async (req, res) => {
     },
   });
 });
+
+export const getAllEmployees = catchAsync(async (req, res) => {
+  const { search, limit = 50, page = 1 } = req.query;
+
+  const query = {
+    role: "employee",
+  };
+
+  // optional search (name/email/phone)
+  if (search) {
+    query.$or = [
+      { name: { $regex: search, $options: "i" } },
+      { email: { $regex: search, $options: "i" } },
+      { phoneNumber: { $regex: search, $options: "i" } },
+    ];
+  }
+
+  const skip = (Number(page) - 1) * Number(limit);
+
+  const employees = await User.find(query)
+    .select("name email phoneNumber profileImage role createdAt")
+    .limit(Number(limit))
+    .skip(skip)
+    .sort({ createdAt: -1 });
+
+  const total = await User.countDocuments(query);
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Employees retrieved successfully",
+    data: {
+      employees,
+      pagination: {
+        total,
+        page: Number(page),
+        limit: Number(limit),
+        totalPages: Math.ceil(total / limit),
+      },
+    },
+  });
+});
+
+
+export const getMyBookings = catchAsync(async (req, res) => {
+  if (req.user.role !== "user") {
+    throw new AppError(
+      httpStatus.FORBIDDEN,
+      "Only user can access their bookings"
+    );
+  }
+
+  const { status, page = 1, limit = 10 } = req.query;
+
+  const query = {
+    client: req.user._id,
+  };
+
+  // optional status filter
+  if (status && status !== "all") {
+    query.status = status;
+  }
+
+  const skip = (Number(page) - 1) * Number(limit);
+
+  const bookings = await Appointment.find(query)
+    .populate("employee", "name email phoneNumber profileImage")
+    .populate("client", "name email phoneNumber")
+    .sort({ appointmentDate: -1, startTime: 1 })
+    .skip(skip)
+    .limit(Number(limit));
+
+  const total = await Appointment.countDocuments(query);
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "My bookings retrieved successfully",
+    data: {
+      bookings,
+      pagination: {
+        total,
+        page: Number(page),
+        limit: Number(limit),
+        totalPages: Math.ceil(total / limit),
+      },
+    },
+  });
+});
