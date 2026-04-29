@@ -10,6 +10,7 @@ import callRoute from "../route/call.route.js";
 import folderRoute from "../route/folder.route.js";
 import appointmentRoute from "../route/appointment.route.js";
 import notificationRoute from "../route/notification.route.js";
+import aiDataRoutes from "../route/aidatastore.route.js";
 
 
 const router = express.Router();
@@ -24,5 +25,5 @@ router.use("/call", callRoute);
 router.use("/folder", folderRoute);
 router.use("/appointment", appointmentRoute);
 router.use("/notification", notificationRoute);
-
+router.use("/ai-data", aiDataRoutes);
 export default router;
