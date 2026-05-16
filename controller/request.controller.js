@@ -1,0 +1,164 @@
+import mongoose from "mongoose";
+import httpStatus from "http-status";
+import Request from "../model/request.model.js";
+import Notification from "../model/notification.model.js";
+import AppError from "../errors/AppError.js";
+import catchAsync from "../utils/catchAsync.js";
+import sendResponse from "../utils/sendResponse.js";
+
+
+export const createRequest = catchAsync(async (req, res) => {
+  const { type, dateRange, durationMinutes, reason, owner_id } = req.body;
+
+  const request = await Request.create({
+    employees_id: req.user._id,
+    owner_id,
+    type,
+    dateRange,
+    durationMinutes,
+    reason,
+  });
+
+ 
+  await Notification.create({
+    recipient_id: owner_id,
+    sender_id: req.user._id,
+    title: "New Employee Request",
+    message: `An employee submitted a ${type.replace("_", " ")} request`,
+    type: "request",
+  });
+
+  sendResponse(res, {
+    statusCode: 201,
+    success: true,
+    message: "Request submitted successfully",
+    data: request,
+  });
+});
+
+
+export const getAllRequests = catchAsync(async (req, res) => {
+  const { page = 1, limit = 10, status, type } = req.query;
+
+  const filter = {};
+
+  if (req.user.role === "business_owner") filter.owner_id = req.user._id;
+  if (req.user.role === "employee") filter.employees_id = req.user._id;
+
+  if (status) filter.status = status;
+  if (type) filter.type = type;
+
+  const skip = (Number(page) - 1) * Number(limit);
+  const [requests, total] = await Promise.all([
+    Request.find(filter)
+      .populate("employees_id", "name email profileImage")
+      .populate("owner_id", "name email")
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(Number(limit)),
+    Request.countDocuments(filter),
+  ]);
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: "Requests fetched",
+    data: requests,
+    meta: { total, page: Number(page), limit: Number(limit) },
+  });
+});
+
+// ─── getRequestById ───────────────────────────────────────────────────────────
+export const getRequestById = catchAsync(async (req, res) => {
+  const request = await Request.findById(req.params.id)
+    .populate("employees_id", "name email profileImage")
+    .populate("owner_id", "name email");
+  if (!request) throw new AppError(404, "Request not found");
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: "Request fetched",
+    data: request,
+  });
+});
+
+// ─── approveRequest ───────────────────────────────────────────────────────────
+export const approveRequest = catchAsync(async (req, res) => {
+  const { adminNote } = req.body;
+
+  const request = await Request.findByIdAndUpdate(
+    req.params.id,
+    { status: "approved", adminNote: adminNote || "" },
+    { new: true }
+  ).populate("employees_id", "name");
+
+  if (!request) throw new AppError(404, "Request not found");
+
+  // Notify employee
+  await Notification.create({
+    recipient_id: request.employees_id._id,
+    sender_id: req.user._id,
+    title: "Request Approved",
+    message: `Your ${request.type.replace("_", " ")} request has been approved`,
+    type: "request",
+  });
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: "Request approved",
+    data: request,
+  });
+});
+
+// ─── rejectRequest ────────────────────────────────────────────────────────────
+export const rejectRequest = catchAsync(async (req, res) => {
+  const { adminNote } = req.body;
+
+  const request = await Request.findByIdAndUpdate(
+    req.params.id,
+    { status: "rejected", adminNote: adminNote || "" },
+    { new: true }
+  ).populate("employees_id", "name");
+
+  if (!request) throw new AppError(404, "Request not found");
+
+  // Notify employee
+  await Notification.create({
+    recipient_id: request.employees_id._id,
+    sender_id: req.user._id,
+    title: "Request Rejected",
+    message: `Your ${request.type.replace("_", " ")} request was rejected`,
+    type: "request",
+  });
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: "Request rejected",
+    data: request,
+  });
+});
+
+// ─── getRequestHistory ────────────────────────────────────────────────────────
+export const getRequestHistory = catchAsync(async (req, res) => {
+  const filter =
+    req.user.role === "employee"
+      ? { employees_id: req.user._id }
+      : { owner_id: req.user._id };
+
+  const requests = await Request.find({
+    ...filter,
+    status: { $in: ["approved", "rejected"] },
+  })
+    .populate("employees_id", "name email profileImage")
+    .sort({ updatedAt: -1 });
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: "Request history fetched",
+    data: requests,
+  });
+});

@@ -6,8 +6,12 @@ import {
   forgetPassword,
   resetPassword,
   verifyResetPasswordOTP,
-  logout
+  logout,
+  addEmployeebyBusinessOwner,
+  addSalesPartnerByAdmin
 } from "../controller/auth.controller.js";
+
+import { protect } from "../middleware/auth.middleware.js";
 
 const router = express.Router();
 
@@ -18,5 +22,13 @@ router.post("/forget-password", forgetPassword);
 router.post("/reset-password", resetPassword);
 router.post("/verify-reset-otp", verifyResetPasswordOTP);
 router.post("/logout", logout);
+router.post("/add-employee",protect, // Authentication middleware
+addEmployeebyBusinessOwner
+);
+router.post(
+  "/add-sales-partner",
+  protect, // Authentication middleware
+  addSalesPartnerByAdmin
+);
 
 export default router;

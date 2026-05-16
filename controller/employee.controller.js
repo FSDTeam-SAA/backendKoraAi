@@ -1,0 +1,541 @@
+import mongoose from "mongoose";
+import httpStatus from "http-status";
+import User from "../model/user.model.js";
+import Employee from "../model/employee.model.js";
+import Appointment from "../model/appointment.model.js";
+import AppError from "../errors/AppError.js";
+import catchAsync from "../utils/catchAsync.js";
+import sendResponse from "../utils/sendResponse.js";
+import { generateOTP, hashOTP } from "../utils/commonMethod.js";
+import { sendEmail} from "../utils/sendEmail.js";
+
+export const createEmployee = catchAsync(async (req, res) => {
+  const { name, email, password, phoneNumber, position, workingHours, daysOff } = req.body;
+  const userId = req.user._id;
+
+  
+  if (!name || !email || !password || !phoneNumber) {
+    throw new AppError(
+      httpStatus.BAD_REQUEST,
+      "Required fields: name, email, password, and phoneNumber must be provided"
+    );
+  }
+
+  
+  const existingUser = await User.isUserExistsByEmail(email);
+  if (existingUser) {
+    throw new AppError(httpStatus.CONFLICT, "Email already registered");
+  }
+
+  
+  const otp = generateOTP(6);
+  
+  
+  const user = new User({
+    name: name.trim(),
+    email: email.toLowerCase().trim(),
+    password,
+    phoneNumber: phoneNumber.trim(),
+    role: "employee",
+    isEmailVerified: true 
+  });
+  
+  user.setOTP(hashOTP(otp), 5);
+  await user.save();
+
+  
+  const employee = await Employee.create({
+    userId: user._id,
+    owner_id: userId,
+    position: position || "Barber",
+    workingHours: workingHours || { start: "09:00", end: "18:00" },
+    daysOff: daysOff || ["sunday"],
+    status: "active"
+  });
+
+ 
+  await sendEmail(email, "Welcome to KoraAI Team", otpEmailTemplate(otp, "account setup"));
+
+
+  const populatedEmployee = await Employee.findById(employee._id)
+    .populate("userId", "name email phoneNumber profileImage");
+
+  
+  sendResponse(res, {
+    statusCode: httpStatus.CREATED,
+    success: true,
+    message: "Employee created successfully",
+    data: populatedEmployee
+  });
+});
+
+export const getAllEmployees = catchAsync(async (req, res) => {
+  const { page = 1, limit = 10, status } = req.query;
+  const userId = req.user._id;
+
+ 
+  const filter = { owner_id: userId };
+ 
+  if (status) {
+    const validStatuses = ["active", "inactive", "on_leave"];
+    if (!validStatuses.includes(status)) {
+      throw new AppError(
+        httpStatus.BAD_REQUEST,
+        "Status must be one of: active, inactive, on_leave"
+      );
+    }
+    filter.status = status;
+  }
+
+
+  const skip = (Number(page) - 1) * Number(limit);
+
+  // Fetch employees and total count in parallel
+  const [employees, total] = await Promise.all([
+    Employee.find(filter)
+      .populate("userId", "name email phoneNumber profileImage")
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(Number(limit)),
+    Employee.countDocuments(filter)
+  ]);
+
+  // Calculate summary statistics
+  const summary = {
+    totalEmployees: total,
+    activeEmployees: employees.filter(e => e.status === "active").length,
+    totalAppointments: 0 // Would need additional aggregation for real stats
+  };
+
+  // Send response
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Employees fetched successfully",
+    data: employees,
+    meta: {
+      total,
+      page: Number(page),
+      limit: Number(limit),
+      totalPages: Math.ceil(total / Number(limit)),
+      summary
+    }
+  });
+});
+
+export const getEmployeeById = catchAsync(async (req, res) => {
+  const { id } = req.params;
+
+ 
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid employee ID");
+  }
+
+ 
+  const employee = await Employee.findById(id)
+    .populate("userId", "name email phoneNumber profileImage");
+
+  
+  if (!employee) {
+    throw new AppError(httpStatus.NOT_FOUND, "Employee not found");
+  }
+
+  const upcomingAppointments = await Appointment.countDocuments({
+    employees_id: employee.userId,
+    date_time: { $gte: new Date() },
+    status: { $ne: "cancelled" }
+  });
+
+  
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Employee fetched successfully",
+    data: {
+      ...employee.toObject(),
+      upcomingAppointments
+    }
+  });
+});
+
+export const updateEmployee = catchAsync(async (req, res) => {
+  const { id } = req.params;
+  const updateData = req.body;
+
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid employee ID");
+  }
+
+  // Sanitize update data
+  if (updateData.position) {
+    updateData.position = updateData.position.trim();
+  }
+  if (updateData.workingHours) {
+    validateWorkingHours(updateData.workingHours);
+  }
+  if (updateData.daysOff && Array.isArray(updateData.daysOff)) {
+    const validDays = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+    const invalidDays = updateData.daysOff.filter(day => !validDays.includes(day.toLowerCase()));
+    if (invalidDays.length > 0) {
+      throw new AppError(
+        httpStatus.BAD_REQUEST,
+        `Invalid days: ${invalidDays.join(", ")}`
+      );
+    }
+    updateData.daysOff = updateData.daysOff.map(day => day.toLowerCase());
+  }
+
+  // Update employee
+  const employee = await Employee.findByIdAndUpdate(
+    id,
+    updateData,
+    { new: true, runValidators: true }
+  ).populate("userId", "name email phoneNumber profileImage");
+
+  // Check if employee exists
+  if (!employee) {
+    throw new AppError(httpStatus.NOT_FOUND, "Employee not found");
+  }
+
+  // If user data needs update, handle separately
+  if (updateData.name || updateData.email || updateData.phoneNumber) {
+    const userUpdate = {};
+    if (updateData.name) userUpdate.name = updateData.name.trim();
+    if (updateData.email) userUpdate.email = updateData.email.toLowerCase().trim();
+    if (updateData.phoneNumber) userUpdate.phoneNumber = updateData.phoneNumber.trim();
+    
+    await User.findByIdAndUpdate(employee.userId, userUpdate);
+  }
+
+  // Send response
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Employee updated successfully",
+    data: employee
+  });
+});
+
+// Helper function to validate working hours
+const validateWorkingHours = (workingHours) => {
+  if (!workingHours.start || !workingHours.end) {
+    throw new AppError(
+      httpStatus.BAD_REQUEST,
+      "Working hours must include start and end time"
+    );
+  }
+  
+  const timeRegex = /^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/;
+  if (!timeRegex.test(workingHours.start) || !timeRegex.test(workingHours.end)) {
+    throw new AppError(
+      httpStatus.BAD_REQUEST,
+      "Working hours must be in HH:MM format"
+    );
+  }
+};
+
+export const deleteEmployee = catchAsync(async (req, res) => {
+  const { id } = req.params;
+
+  // Validate ID
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid employee ID");
+  }
+
+  // Find employee
+  const employee = await Employee.findById(id);
+  if (!employee) {
+    throw new AppError(httpStatus.NOT_FOUND, "Employee not found");
+  }
+
+  // Check for future appointments
+  const futureAppointments = await Appointment.countDocuments({
+    employees_id: employee.userId,
+    date_time: { $gte: new Date() },
+    status: { $ne: "cancelled" }
+  });
+
+  if (futureAppointments > 0) {
+    throw new AppError(
+      httpStatus.BAD_REQUEST,
+      `Cannot delete employee with ${futureAppointments} upcoming appointments. Reassign or cancel appointments first.`
+    );
+  }
+
+  // Delete employee and associated user
+  await User.findByIdAndDelete(employee.userId);
+  await Employee.findByIdAndDelete(id);
+
+  // Send response
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Employee deleted successfully",
+    data: null
+  });
+});
+
+export const getEmployeeSchedule = catchAsync(async (req, res) => {
+  const { id } = req.params;
+  const { startDate, endDate } = req.query;
+
+  // Validate ID
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid employee ID");
+  }
+
+  // Find employee to get user ID
+  const employee = await Employee.findById(id);
+  if (!employee) {
+    throw new AppError(httpStatus.NOT_FOUND, "Employee not found");
+  }
+
+  // Build date filter
+  const filter = { employees_id: employee.userId };
+  if (startDate && endDate) {
+    filter.date_time = {
+      $gte: new Date(startDate),
+      $lte: new Date(endDate)
+    };
+  } else {
+    // Default to next 7 days
+    const nextWeek = new Date();
+    nextWeek.setDate(nextWeek.getDate() + 7);
+    filter.date_time = {
+      $gte: new Date(),
+      $lte: nextWeek
+    };
+  }
+
+  // Fetch appointments
+  const appointments = await Appointment.find(filter)
+    .populate("customer_id", "name phone profileImage")
+    .sort({ date_time: 1 });
+
+  // Format schedule
+  const schedule = appointments.map(app => ({
+    id: app._id,
+    customer: app.customer_id,
+    dateTime: app.date_time,
+    duration: app.duration,
+    services: app.services,
+    status: app.status,
+    totalPrice: app.totalPrice
+  }));
+
+  // Send response
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Employee schedule fetched successfully",
+    data: {
+      employee: {
+        id: employee._id,
+        name: employee.userId?.name || "Unknown",
+        position: employee.position
+      },
+      schedule,
+      totalAppointments: appointments.length,
+      dateRange: {
+        start: startDate || new Date().toISOString(),
+        end: endDate || new Date(Date.now() + 7 * 86400000).toISOString()
+      }
+    }
+  });
+});
+
+export const updateEmployeeSchedule = catchAsync(async (req, res) => {
+  const { id } = req.params;
+  const { workingHours, daysOff } = req.body;
+
+  // Validate ID
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid employee ID");
+  }
+
+  // Validate working hours if provided
+  if (workingHours) {
+    validateWorkingHours(workingHours);
+  }
+
+  // Validate days off if provided
+  if (daysOff && Array.isArray(daysOff)) {
+    const validDays = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+    const invalidDays = daysOff.filter(day => !validDays.includes(day.toLowerCase()));
+    if (invalidDays.length > 0) {
+      throw new AppError(
+        httpStatus.BAD_REQUEST,
+        `Invalid days: ${invalidDays.join(", ")}`
+      );
+    }
+  }
+
+  // Prepare update data
+  const updateData = {};
+  if (workingHours) updateData.workingHours = workingHours;
+  if (daysOff) updateData.daysOff = daysOff.map(day => day.toLowerCase());
+
+  // Update employee schedule
+  const employee = await Employee.findByIdAndUpdate(
+    id,
+    updateData,
+    { new: true, runValidators: true }
+  );
+
+  // Check if employee exists
+  if (!employee) {
+    throw new AppError(httpStatus.NOT_FOUND, "Employee not found");
+  }
+
+  // Send response
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Employee schedule updated successfully",
+    data: {
+      workingHours: employee.workingHours,
+      daysOff: employee.daysOff
+    }
+  });
+});
+
+export const getEmployeePerformance = catchAsync(async (req, res) => {
+  const { id } = req.params;
+
+  // Validate ID
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid employee ID");
+  }
+
+  // Find employee
+  const employee = await Employee.findById(id)
+    .populate("userId", "name email profileImage");
+
+  if (!employee) {
+    throw new AppError(httpStatus.NOT_FOUND, "Employee not found");
+  }
+
+  // Get appointment statistics
+  const stats = await Appointment.aggregate([
+    { $match: { employees_id: employee.userId } },
+    {
+      $group: {
+        _id: "$status",
+        count: { $sum: 1 },
+        revenue: { $sum: "$totalPrice" }
+      }
+    }
+  ]);
+
+  // Get monthly performance
+  const currentMonth = new Date();
+  currentMonth.setDate(1);
+  currentMonth.setHours(0, 0, 0, 0);
+
+  const monthlyStats = await Appointment.aggregate([
+    {
+      $match: {
+        employees_id: employee.userId,
+        date_time: { $gte: currentMonth },
+        status: "confirmed"
+      }
+    },
+    {
+      $group: {
+        _id: null,
+        totalAppointments: { $sum: 1 },
+        totalRevenue: { $sum: "$totalPrice" }
+      }
+    }
+  ]);
+
+  // Format statistics
+  const performanceData = {
+    employee: {
+      id: employee._id,
+      name: employee.userId?.name,
+      position: employee.position,
+      joinDate: employee.createdAt
+    },
+    lifetimeStats: {
+      totalAppointments: stats.reduce((sum, s) => sum + s.count, 0),
+      totalRevenue: stats.reduce((sum, s) => sum + s.revenue, 0),
+      completedAppointments: stats.find(s => s._id === "confirmed")?.count || 0,
+      cancelledAppointments: stats.find(s => s._id === "cancelled")?.count || 0,
+      pendingAppointments: stats.find(s => s._id === "pending")?.count || 0
+    },
+    monthlyPerformance: {
+      appointments: monthlyStats[0]?.totalAppointments || 0,
+      revenue: monthlyStats[0]?.totalRevenue || 0,
+      month: currentMonth.toLocaleString('default', { month: 'long' })
+    },
+    statusBreakdown: stats
+  };
+
+  // Send response
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Employee performance fetched successfully",
+    data: performanceData
+  });
+});
+
+export const toggleEmployeeStatus = catchAsync(async (req, res) => {
+  const { id } = req.params;
+  const { status } = req.body;
+
+  // Validate ID
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid employee ID");
+  }
+
+  // Validate status
+  const validStatuses = ["active", "inactive", "on_leave"];
+  if (!status || !validStatuses.includes(status)) {
+    throw new AppError(
+      httpStatus.BAD_REQUEST,
+      `Status must be one of: ${validStatuses.join(", ")}`
+    );
+  }
+
+  // Update employee status
+  const employee = await Employee.findByIdAndUpdate(
+    id,
+    { status },
+    { new: true }
+  ).populate("userId", "name email");
+
+  // Check if employee exists
+  if (!employee) {
+    throw new AppError(httpStatus.NOT_FOUND, "Employee not found");
+  }
+
+  // If setting to inactive or on_leave, check for future appointments
+  if (status === "inactive" || status === "on_leave") {
+    const futureAppointments = await Appointment.countDocuments({
+      employees_id: employee.userId,
+      date_time: { $gte: new Date() },
+      status: { $ne: "cancelled" }
+    });
+
+    if (futureAppointments > 0) {
+      // Add warning but don't block
+      return sendResponse(res, {
+        statusCode: httpStatus.OK,
+        success: true,
+        message: `Employee status updated to ${status} but has ${futureAppointments} upcoming appointments`,
+        data: employee,
+        warning: true
+      });
+    }
+  }
+
+  // Send response
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: `Employee status updated to ${status} successfully`,
+    data: employee
+  });
+});

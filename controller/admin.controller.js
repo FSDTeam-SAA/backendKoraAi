@@ -1,0 +1,317 @@
+import mongoose from "mongoose";
+import httpStatus from "http-status";
+import User from "../model/user.model.js";
+import SalePartner from "../model/salePartner.model.js";
+import Customer from "../model/customer.model.js";
+import Lead from "../model/lead.model.js";
+import Deal from "../model/deal.model.js";
+import Activity from "../model/activity.model.js";
+import Approval from "../model/approval.model.js";
+import AppError from "../errors/AppError.js";
+import catchAsync from "../utils/catchAsync.js";
+import sendResponse from "../utils/sendResponse.js";
+
+export const getDashboardStats = catchAsync(async (req, res) => {
+  // Calculate month start date
+  const currentDate = new Date();
+  const monthStart = new Date(currentDate.getFullYear(), currentDate.getMonth(), 1);
+
+  // Fetch all dashboard data in parallel
+  const [
+    totalCustomers,
+    activeCustomers,
+    totalPartners,
+    totalLeads,
+    totalRevenueAgg,
+    monthlyRevenueAgg,
+    conversionData,
+    topPartners,
+    recentActivity
+  ] = await Promise.all([
+    Customer.countDocuments(),
+    Customer.countDocuments({ status: "active" }),
+    SalePartner.countDocuments(),
+    Lead.countDocuments(),
+    Deal.aggregate([
+      { $match: { status: "won" } },
+      { $group: { _id: null, total: { $sum: "$amount" } } }
+    ]),
+    Deal.aggregate([
+      { 
+        $match: { 
+          status: "won", 
+          closedAt: { $gte: monthStart } 
+        } 
+      },
+      { $group: { _id: null, total: { $sum: "$amount" } } }
+    ]),
+    Lead.aggregate([
+      {
+        $group: {
+          _id: null,
+          total: { $sum: 1 },
+          won: {
+            $sum: {
+              $cond: [{ $eq: ["$status", "won"] }, 1, 0]
+            }
+          }
+        }
+      }
+    ]),
+    SalePartner.find({ status: "active" })
+      .populate("userId", "name email profileImage")
+      .sort({ totalEarnings: -1 })
+      .limit(5),
+    Activity.find()
+      .sort({ createdAt: -1 })
+      .limit(10)
+      .populate("user_id", "name role profileImage")
+  ]);
+
+  // Calculate conversion rate
+  const totalLeadsCount = conversionData[0]?.total || 0;
+  const wonLeadsCount = conversionData[0]?.won || 0;
+  const conversionRate = totalLeadsCount > 0 
+    ? Number(((wonLeadsCount / totalLeadsCount) * 100).toFixed(1))
+    : 0;
+
+  // Extract revenue values
+  const totalRevenue = totalRevenueAgg[0]?.total || 0;
+  const monthlyRevenue = monthlyRevenueAgg[0]?.total || 0;
+
+  // Prepare response data
+  const dashboardStats = {
+    totalCustomers,
+    activeCustomers,
+    totalPartners,
+    totalLeads,
+    totalRevenue,
+    monthlyRevenue,
+    conversionRate,
+    topPartners,
+    recentActivity
+  };
+
+  // Send success response
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Dashboard statistics fetched successfully",
+    data: dashboardStats
+  });
+});
+
+export const getAllUsers = catchAsync(async (req, res) => {
+  const { role, page = 1, limit = 10, search = "" } = req.query;
+  
+  // Build filter object
+  const filter = {};
+  if (role) {
+    filter.role = role;
+  }
+  if (search) {
+    filter.$or = [
+      { name: { $regex: search, $options: "i" } },
+      { email: { $regex: search, $options: "i" } }
+    ];
+  }
+  
+  // Calculate pagination
+  const skip = (Number(page) - 1) * Number(limit);
+  
+  // Fetch users and total count in parallel
+  const [users, total] = await Promise.all([
+    User.find(filter)
+      .skip(skip)
+      .limit(Number(limit))
+      .sort({ createdAt: -1 }),
+    User.countDocuments(filter)
+  ]);
+  
+  // Send response
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Users fetched successfully",
+    data: users,
+    meta: {
+      total,
+      page: Number(page),
+      limit: Number(limit)
+    }
+  });
+});
+
+export const getUserById = catchAsync(async (req, res) => {
+  const { id } = req.params;
+  
+  // Validate ID
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid user ID");
+  }
+  
+  // Find user
+  const user = await User.findById(id);
+  
+  if (!user) {
+    throw new AppError(httpStatus.NOT_FOUND, "User not found");
+  }
+  
+  // Send response
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "User fetched successfully",
+    data: user
+  });
+});
+
+export const updateUserRole = catchAsync(async (req, res) => {
+  const { id } = req.params;
+  const { role } = req.body;
+  
+  // Validate ID
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid user ID");
+  }
+  
+  // Validate role
+  const validRoles = ["admin", "sale_partner", "customer"];
+  if (!role || !validRoles.includes(role)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Valid role is required");
+  }
+  
+  // Update user role
+  const user = await User.findByIdAndUpdate(
+    id,
+    { role },
+    { new: true, runValidators: true }
+  );
+  
+  if (!user) {
+    throw new AppError(httpStatus.NOT_FOUND, "User not found");
+  }
+  
+  // Send response
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "User role updated successfully",
+    data: user
+  });
+});
+
+export const suspendUser = catchAsync(async (req, res) => {
+  const { id } = req.params;
+  
+  // Validate ID
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid user ID");
+  }
+  
+  // Find user
+  const user = await User.findById(id);
+  
+  if (!user) {
+    throw new AppError(httpStatus.NOT_FOUND, "User not found");
+  }
+  
+  // Toggle suspension status
+  user.isBlocked = !user.isBlocked;
+  await user.save();
+  
+  // Prepare message
+  const action = user.isBlocked ? "suspended" : "unsuspended";
+  
+  // Send response
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: `User ${action} successfully`,
+    data: { isBlocked: user.isBlocked }
+  });
+});
+
+export const deleteUser = catchAsync(async (req, res) => {
+  const { id } = req.params;
+  
+  // Validate ID
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid user ID");
+  }
+  
+  // Find and delete user
+  const user = await User.findByIdAndDelete(id);
+  
+  if (!user) {
+    throw new AppError(httpStatus.NOT_FOUND, "User not found");
+  }
+  
+  // Send response
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "User deleted successfully",
+    data: null
+  });
+});
+
+export const getSystemActivity = catchAsync(async (req, res) => {
+  const { page = 1, limit = 10, type, userId } = req.query;
+  
+  // Build filter object
+  const filter = {};
+  if (type) {
+    filter.type = type;
+  }
+  if (userId) {
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      throw new AppError(httpStatus.BAD_REQUEST, "Invalid user ID format");
+    }
+    filter.user_id = userId;
+  }
+  
+  // Calculate pagination
+  const skip = (Number(page) - 1) * Number(limit);
+  
+  // Fetch activities and total count in parallel
+  const [activities, total] = await Promise.all([
+    Activity.find(filter)
+      .populate("user_id", "name role profileImage")
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(Number(limit)),
+    Activity.countDocuments(filter)
+  ]);
+  
+  // Send response
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "System activity fetched successfully",
+    data: activities,
+    meta: {
+      total,
+      page: Number(page),
+      limit: Number(limit)
+    }
+  });
+});
+
+export const getPlatformSettings = catchAsync(async (req, res) => {
+  // Platform settings data
+  const platformSettings = {
+    platformName: "KoraAI",
+    defaultLanguage: "English",
+    timezone: "GMT+1",
+    maintenanceMode: false
+  };
+  
+  // Send response
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Platform settings fetched successfully",
+    data: platformSettings
+  });
+});

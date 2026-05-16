@@ -7,6 +7,53 @@ import { createToken } from "../utils/authToken.js";
 import { generateOTP } from "../utils/commonMethod.js";
 import { sendEmail } from "../utils/sendEmail.js";
 
+// export const register = catchAsync(async (req, res) => {
+//   const { name, email, password, confirmPassword, phoneNumber, role } = req.body;
+
+//   if (!name || !email || !password || !confirmPassword || !phoneNumber) {
+//     throw new AppError(httpStatus.BAD_REQUEST, "All fields required");
+//   }
+
+//   if (password !== confirmPassword) {
+//     throw new AppError(httpStatus.BAD_REQUEST, "Passwords not match");
+//   }
+
+//   const exists = await User.findOne({
+//     email: email.toLowerCase().trim(),
+//   });
+
+//   if (exists) {
+//     throw new AppError(httpStatus.BAD_REQUEST, "Email already exists");
+//   }
+
+//   const user = await User.create({
+//     name,
+//     email: email.toLowerCase().trim(),
+//     password,
+//     phoneNumber,
+//     role: role || "user",
+//   });
+
+//   const otp = generateOTP();
+
+//   user.setOTP(otp);
+//   await user.save();
+
+//   await sendEmail(user.email, "Email Verification OTP", `Your OTP is ${otp}`);
+
+//   sendResponse(res, {
+//     statusCode: httpStatus.CREATED,
+//     success: true,
+//     message: "Registered successfully. Verify OTP sent to email.",
+//     data: {
+//       email: user.email,
+//       role: user.role,
+//       otp, // dev only
+//     },
+//   });
+// });
+
+
 export const register = catchAsync(async (req, res) => {
   const { name, email, password, confirmPassword, phoneNumber, role } = req.body;
 
@@ -16,6 +63,11 @@ export const register = catchAsync(async (req, res) => {
 
   if (password !== confirmPassword) {
     throw new AppError(httpStatus.BAD_REQUEST, "Passwords not match");
+  }
+
+  // Only allow business owner registration
+  if (role && role !== "business_owner") {
+    throw new AppError(httpStatus.FORBIDDEN, "Only business owner registration allowed");
   }
 
   const exists = await User.findOne({
@@ -31,7 +83,7 @@ export const register = catchAsync(async (req, res) => {
     email: email.toLowerCase().trim(),
     password,
     phoneNumber,
-    role: role || "user",
+    role: "business_owner",
   });
 
   const otp = generateOTP();
@@ -250,5 +302,112 @@ export const logout = catchAsync(async (req, res) => {
     success: true,
     message: "Logged out successfully",
     data: {},
+  });
+});
+
+
+
+export const addEmployeebyBusinessOwner = catchAsync(async (req, res) => {
+  const { name, email, password, confirmPassword, phoneNumber } = req.body;
+  
+  const businessOwner = req.user;
+
+  if (businessOwner.role !== "business_owner") {
+    throw new AppError(httpStatus.FORBIDDEN, "Only business owner can add employees");
+  }
+
+  if (!name || !email || !password || !confirmPassword || !phoneNumber) {
+    throw new AppError(httpStatus.BAD_REQUEST, "All fields required");
+  }
+
+  if (password !== confirmPassword) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Passwords not match");
+  }
+
+  const exists = await User.findOne({
+    email: email.toLowerCase().trim(),
+  });
+
+  if (exists) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Email already exists");
+  }
+
+  const employee = await User.create({
+    name,
+    email: email.toLowerCase().trim(),
+    password,
+    phoneNumber,
+    role: "employee",
+  });
+
+  const otp = generateOTP();
+
+  employee.setOTP(otp);
+  await employee.save();
+
+  await sendEmail(employee.email, "Email Verification OTP", `Your OTP is ${otp}`);
+
+  sendResponse(res, {
+    statusCode: httpStatus.CREATED,
+    success: true,
+    message: "Employee added successfully. Verify OTP sent to email.",
+    data: {
+      email: employee.email,
+      role: employee.role,
+      otp, // dev only
+    },
+  });
+});
+
+
+export const addSalesPartnerByAdmin = catchAsync(async (req, res) => {
+  const { name, email, password, confirmPassword, phoneNumber } = req.body;
+  
+  const admin = req.user;
+
+  if (admin.role !== "admin") {
+    throw new AppError(httpStatus.FORBIDDEN, "Only admin can add sales partners");
+  }
+
+  if (!name || !email || !password || !confirmPassword || !phoneNumber) {
+    throw new AppError(httpStatus.BAD_REQUEST, "All fields required");
+  }
+
+  if (password !== confirmPassword) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Passwords not match");
+  }
+
+  const exists = await User.findOne({
+    email: email.toLowerCase().trim(),
+  });
+
+  if (exists) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Email already exists");
+  }
+
+  const salesPartner = await User.create({
+    name,
+    email: email.toLowerCase().trim(),
+    password,
+    phoneNumber,
+    role: "sale_partner",
+  });
+
+  const otp = generateOTP();
+
+  salesPartner.setOTP(otp);
+  await salesPartner.save();
+
+  await sendEmail(salesPartner.email, "Email Verification OTP", `Your OTP is ${otp}`);
+
+  sendResponse(res, {
+    statusCode: httpStatus.CREATED,
+    success: true,
+    message: "Sales partner added successfully. Verify OTP sent to email.",
+    data: {
+      email: salesPartner.email,
+      role: salesPartner.role,
+      otp, // dev only
+    },
   });
 });

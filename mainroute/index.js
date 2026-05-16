@@ -13,6 +13,32 @@ import notificationRoute from "../route/notification.route.js";
 import aiDataRoutes from "../route/aidatastore.route.js";
 
 
+import adminRoute          from "../route/admin.route.js";
+import salePartnerRoute    from "../route/salePartner.route.js";
+import territoryRoute      from "../route/territory.route.js";
+import customerRoute       from "../route/customer.route.js";
+import leadRoute           from "../route/lead.route.js";
+import dealRoute           from "../route/deal.route.js";
+import employeeRoute       from "../route/employee.route.js";
+import appointmentdashboardRoute    from "../route/appointmentdashboard.route.js";
+import freeSlotRoute       from "../route/freeSlot.route.js";
+import calendarRoute       from "../route/calendar.route.js";
+import inboxRoute          from "../route/inbox.route.js";
+// import notificationRoute   from "../route/notification.route.js";
+import accountingRoute     from "../route/accounting.route.js";
+import earningRoute        from "../route/earning.route.js";
+import salesAnalyticsRoute from "../route/salesAnalytics.route.js";
+import supportTicketRoute  from "../route/supportTicket.route.js";
+import requestRoute        from "../route/request.route.js";
+import approvalRoute       from "../route/approval.route.js";
+import workflowRoute       from "../route/workflow.route.js";
+import activityRoute       from "../route/activity.route.js";
+// import websiteRoute        from "../route/website.route.js";
+import koraGoRoute         from "../route/koraGo.route.js";
+import koraAssistantRoute  from "../route/koraAssistant.route.js";
+
+
+
 const router = express.Router();
 
 router.use("/auth", authRoute);
@@ -26,4 +52,30 @@ router.use("/folder", folderRoute);
 router.use("/appointment", appointmentRoute);
 router.use("/notification", notificationRoute);
 router.use("/ai-data", aiDataRoutes);
+
+
+router.use("/admin",           adminRoute);
+router.use("/partners",        salePartnerRoute);
+router.use("/territories",     territoryRoute);
+router.use("/customers",       customerRoute);
+router.use("/leads",           leadRoute);
+router.use("/deals",           dealRoute);
+router.use("/employees",       employeeRoute);
+router.use("/appointments",    appointmentRoute);
+router.use("/free-slots",      freeSlotRoute);
+router.use("/calendar",        calendarRoute);
+router.use("/inbox",           inboxRoute);
+// router.use("/notifications",   notificationRoute);
+router.use("/accounting",      accountingRoute);
+router.use("/earnings",        earningRoute);
+router.use("/analytics",       salesAnalyticsRoute);
+router.use("/support",         supportTicketRoute);
+router.use("/requests",        requestRoute);
+router.use("/approvals",       approvalRoute);
+router.use("/workflows",       workflowRoute);
+router.use("/activity",        activityRoute);
+// router.use("/website",         websiteRoute);
+router.use("/kora-go",         koraGoRoute);
+router.use("/kora-assistant",  koraAssistantRoute);
+
 export default router;

@@ -1,0 +1,304 @@
+import mongoose from "mongoose";
+import httpStatus from "http-status";
+import Calendar from "../model/calendar.model.js";
+import AppError from "../errors/AppError.js";
+import catchAsync from "../utils/catchAsync.js";
+import sendResponse from "../utils/sendResponse.js";
+import ai from "../utils/gemini.js";
+
+export const getCalendarEvents = catchAsync(async (req, res) => {
+  const { startDate, endDate, related_employee_id } = req.query;
+  const userId = req.user._id;
+
+  // Build filter object
+  const filter = { user_id: userId };
+  
+  // Add related employee filter if provided
+  if (related_employee_id) {
+    if (!mongoose.Types.ObjectId.isValid(related_employee_id)) {
+      throw new AppError(httpStatus.BAD_REQUEST, "Invalid employee ID");
+    }
+    filter.related_employee_id = related_employee_id;
+  }    
+  
+  // Add date range filter if provided
+  if (startDate && endDate) {
+    filter.start_time = {
+      $gte: new Date(startDate),
+      $lte: new Date(endDate)
+    };
+  }
+
+  // Fetch calendar events
+  const events = await Calendar.find(filter).sort({ start_time: 1 });
+
+  // Send response
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Calendar events fetched successfully",
+    data: events,
+    meta: {
+      total: events.length
+    }
+  });
+});
+
+export const createCalendarEvent = catchAsync(async (req, res) => {
+  const eventData = req.body;
+  const userId = req.user._id;
+  const userRole = req.user.role;
+
+  // Validate required fields
+  if (!eventData.title || !eventData.start_time || !eventData.end_time) {
+    throw new AppError(
+      httpStatus.BAD_REQUEST,
+      "Required fields: title, start_time, and end_time must be provided"
+    );
+  }
+
+  // Validate dates
+  const startTime = new Date(eventData.start_time);
+  const endTime = new Date(eventData.end_time);
+  
+  if (startTime >= endTime) {
+    throw new AppError(
+      httpStatus.BAD_REQUEST,
+      "End time must be after start time"
+    );
+  }
+
+  // Trim string fields
+  if (eventData.title) {
+    eventData.title = eventData.title.trim();
+  }
+  if (eventData.description) {
+    eventData.description = eventData.description.trim();
+  }
+  if (eventData.location) {
+    eventData.location = eventData.location.trim();
+  }
+
+  // Create calendar event
+  const event = await Calendar.create({
+    ...eventData,
+    user_id: userId,
+    user_role: userRole
+  });
+
+  // Populate related employee data if needed
+  let populatedEvent = event;
+  if (event.related_employee_id) {
+    populatedEvent = await Calendar.findById(event._id)
+      .populate("related_employee_id", "name email profileImage");
+  }
+
+  // Send response
+  sendResponse(res, {
+    statusCode: httpStatus.CREATED,
+    success: true,
+    message: "Calendar event created successfully",
+    data: populatedEvent
+  });
+});
+
+export const updateCalendarEvent = catchAsync(async (req, res) => {
+  const { id } = req.params;
+  const updateData = req.body;
+
+  // Validate ID
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid event ID");
+  }
+
+  // Validate dates if both are provided
+  if (updateData.start_time && updateData.end_time) {
+    const startTime = new Date(updateData.start_time);
+    const endTime = new Date(updateData.end_time);
+    
+    if (startTime >= endTime) {
+      throw new AppError(
+        httpStatus.BAD_REQUEST,
+        "End time must be after start time"
+      );
+    }
+  }
+
+  // Trim string fields if present
+  if (updateData.title) {
+    updateData.title = updateData.title.trim();
+  }
+  if (updateData.description) {
+    updateData.description = updateData.description.trim();
+  }
+  if (updateData.location) {
+    updateData.location = updateData.location.trim();
+  }
+
+  // Update calendar event
+  const event = await Calendar.findByIdAndUpdate(
+    id,
+    updateData,
+    { new: true, runValidators: true }
+  );
+
+  // Check if event exists
+  if (!event) {
+    throw new AppError(httpStatus.NOT_FOUND, "Calendar event not found");
+  }
+
+  // Send response
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Calendar event updated successfully",
+    data: event
+  });
+});
+
+export const deleteCalendarEvent = catchAsync(async (req, res) => {
+  const { id } = req.params;
+
+  // Validate ID
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid event ID");
+  }
+
+  // Find and delete event
+  const event = await Calendar.findByIdAndDelete(id);
+
+  // Check if event exists
+  if (!event) {
+    throw new AppError(httpStatus.NOT_FOUND, "Calendar event not found");
+  }
+
+  // Send response
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Calendar event deleted successfully",
+    data: null
+  });
+});
+
+export const syncGoogleCalendar = catchAsync(async (req, res) => {
+  const userId = req.user._id;
+
+  // TODO: Implement actual Google Calendar sync logic
+  // This would typically involve:
+  // 1. Getting user's Google OAuth token
+  // 2. Fetching events from Google Calendar API
+  // 3. Merging/syncing with local calendar events
+  
+  const syncResult = {
+    synced: true,
+    syncedAt: new Date(),
+    eventsAdded: 0,
+    eventsUpdated: 0,
+    message: "Calendar sync completed successfully"
+  };
+
+  // Send response
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Google Calendar sync completed successfully",
+    data: syncResult
+  });
+});
+
+export const getCalendarInsights = catchAsync(async (req, res) => {
+  const userId = req.user._id;
+  const userRole = req.user.role;
+
+  // Default insights in case AI fails
+  let insights = [
+    {
+      title: "Stay organized",
+      message: "Keep your calendar updated for best results.",
+      type: "info"
+    }
+  ];
+
+  // Try to get AI-powered insights
+  try {
+    const prompt = `Give 3 short barbershop calendar insights as JSON array. 
+    Each insight should have:
+    - title (string, short and catchy)
+    - message (string, helpful tip)
+    - type (one of: "info", "warning", "success")
+    
+    Example format: 
+    [
+      {"title": "Busy Week Ahead", "message": "You have 5 appointments this week", "type": "info"},
+      {"title": "Time Management", "message": "Consider blocking break times", "type": "warning"}
+    ]
+    
+    Return ONLY the JSON array, no markdown, no other text.`;
+
+    const response = await ai.models.generateContent({
+      model: "gemini-2.0-flash",
+      contents: prompt
+    });
+
+    // Parse AI response
+    const cleanedResponse = response.text()
+      .trim()
+      .replace(/```json|```/g, "")
+      .trim();
+    
+    insights = JSON.parse(cleanedResponse);
+    
+    // Ensure we have an array
+    if (!Array.isArray(insights)) {
+      insights = [insights];
+    }
+  } catch (error) {
+    // Use default insights if AI fails
+    console.error("Failed to generate AI insights:", error.message);
+    
+    // Add fallback insights based on user role
+    const fallbackInsights = [
+      {
+        title: "Calendar Tip",
+        message: "Regularly updating your calendar helps manage appointments better.",
+        type: "info"
+      }
+    ];
+    
+    insights = [...insights, ...fallbackInsights];
+  }
+
+  // Get calendar statistics for additional insights
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  
+  const tomorrow = new Date(today);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  
+  const todayEventsCount = await Calendar.countDocuments({
+    user_id: userId,
+    start_time: { $gte: today, $lt: tomorrow }
+  });
+
+  // Add dynamic insight based on today's events
+  if (todayEventsCount > 0) {
+    insights.unshift({
+      title: "Today's Schedule",
+      message: `You have ${todayEventsCount} event${todayEventsCount > 1 ? 's' : ''} scheduled for today`,
+      type: "success"
+    });
+  }
+
+  // Send response
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Calendar insights fetched successfully",
+    data: insights,
+    meta: {
+      total: insights.length,
+      todayEvents: todayEventsCount
+    }
+  });
+});

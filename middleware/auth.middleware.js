@@ -54,3 +54,57 @@ export const isAdmin = catchAsync(async (req, res, next) => {
   }
   next();
 });
+
+
+
+// only sale partner
+export const isSalePartner = catchAsync(async (req, res, next) => {
+  if (req.user?.role !== "sale_partner") {
+    throw new AppError(
+      httpStatus.FORBIDDEN,
+      "Access denied. Sale Partner only."
+    );
+  }
+
+  next();
+});
+
+// admin or sale partner
+export const isAdminOrPartner = catchAsync(async (req, res, next) => {
+  const allowedRoles = ["admin", "sale_partner"];
+
+  if (!allowedRoles.includes(req.user?.role)) {
+    throw new AppError(
+      httpStatus.FORBIDDEN,
+      "Access denied."
+    );
+  }
+
+  next();
+});
+
+
+export const isBusinessOwner = catchAsync(async (req, res, next) => {
+  if (req.user?.role !== "business_owner") {
+    throw new AppError(
+      httpStatus.FORBIDDEN,
+      "Access denied. Business Owner only."
+    );
+  }
+
+  next();
+});
+
+// business owner or employee
+export const isOwnerOrEmployee = catchAsync(async (req, res, next) => {
+  const allowedRoles = ["business_owner", "employee"];
+
+  if (!allowedRoles.includes(req.user?.role)) {
+    throw new AppError(
+      httpStatus.FORBIDDEN,
+      "Access denied."
+    );
+  }
+
+  next();
+});

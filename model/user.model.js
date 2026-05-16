@@ -32,6 +32,31 @@ const userSchema = new Schema(
       default: "user",
     },
 
+
+    //   role: {
+    //   type: String,
+    //   enum: [
+    //     "admin",
+    //     "sale_partner",
+    //     "business_owner",
+    //     "employee",
+    //   ],
+    //   default: "business_owner",
+    // },
+
+
+    addedBy: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+        default: null,
+},
+
+businessOwnerId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+        default: null,
+},
+
     service: {
       type: String,
       enum: [

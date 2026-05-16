@@ -461,3 +461,828 @@ export const deleteMessageForEveryone = catchAsync(async (req, res) => {
 //     data: messages,
 //   });
 // });
+
+
+
+export const createGroupChat = catchAsync(async (req, res) => {
+  const { name, participants, groupImage } = req.body;
+
+  if (!name || !name.trim()) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Group name is required");
+  }
+
+  if (!participants || !Array.isArray(participants) || participants.length === 0) {
+    throw new AppError(httpStatus.BAD_REQUEST, "At least one participant is required");
+  }
+
+  // Add current user to participants if not already included
+  const allParticipants = [...new Set([
+    req.user._id.toString(),
+    ...participants.map(p => p.toString())
+  ])];
+
+  // Validate all participant IDs
+  for (const participantId of allParticipants) {
+    if (!mongoose.Types.ObjectId.isValid(participantId)) {
+      throw new AppError(httpStatus.BAD_REQUEST, `Invalid participant ID: ${participantId}`);
+    }
+  }
+
+  // Check if group with same name already exists for these participants (optional)
+  const existingGroup = await Chat.findOne({
+    type: "group",
+    name: name.trim(),
+    participants: { $all: allParticipants, $size: allParticipants.length }
+  });
+
+  if (existingGroup) {
+    throw new AppError(httpStatus.CONFLICT, "Group chat with same name and members already exists");
+  }
+
+  // Create group chat
+  const groupChat = await Chat.create({
+    type: "group",
+    name: name.trim(),
+    groupImage: groupImage || null,
+    participants: allParticipants,
+    admins: [req.user._id], // Creator becomes admin
+    createdBy: req.user._id,
+    unreadCount: new Map(),
+    settings: {
+      allowMessagesFromNonAdmins: true,
+      allowAddMembers: true
+    }
+  });
+
+  // Populate group details
+  const populatedGroup = await Chat.findById(groupChat._id)
+    .populate("participants", "name email profileImage")
+    .populate("admins", "name email profileImage")
+    .populate("createdBy", "name email profileImage");
+
+  // Create system message for group creation
+  const systemMessage = await Message.create({
+    chatId: groupChat._id,
+    sender: req.user._id,
+    text: `${req.user.name} created the group "${name}"`,
+    messageType: "system",
+    isReadBy: [req.user._id]
+  });
+
+  // Update chat with system message
+  groupChat.lastMessage = systemMessage._id;
+  groupChat.lastMessageText = `${req.user.name} created the group`;
+  groupChat.lastMessageAt = new Date();
+  await groupChat.save();
+
+  const io = getIO();
+  
+  // Notify all participants
+  allParticipants.forEach(participantId => {
+    io.to(`user:${participantId}`).emit("group-created", populatedGroup);
+  });
+
+  // Join socket room for the group
+  io.to(`chat:${groupChat._id}`).emit("group-updated", populatedGroup);
+
+  // Create notifications for other participants
+  const recipientIds = allParticipants.filter(id => id !== req.user._id.toString());
+  
+  await createNotifications({
+    recipients: recipientIds,
+    sender: req.user._id,
+    type: "group_created",
+    title: `Added to group: ${name}`,
+    body: `${req.user.name} added you to the group "${name}"`,
+    link: `/chat/${groupChat._id}`,
+    reference: groupChat._id,
+    referenceModel: "Chat",
+    metadata: {
+      chatId: groupChat._id.toString(),
+      groupName: name
+    }
+  });
+
+  sendResponse(res, {
+    statusCode: httpStatus.CREATED,
+    success: true,
+    message: "Group chat created successfully",
+    data: populatedGroup
+  });
+});
+
+
+export const addGroupMembers = catchAsync(async (req, res) => {
+  const { chatId } = req.params;
+  const { members } = req.body; // Array of user IDs
+
+  if (!chatId || !mongoose.Types.ObjectId.isValid(chatId)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Valid chat ID is required");
+  }
+
+  if (!members || !Array.isArray(members) || members.length === 0) {
+    throw new AppError(httpStatus.BAD_REQUEST, "At least one member to add is required");
+  }
+
+  const chat = await Chat.findById(chatId);
+  
+  if (!chat) {
+    throw new AppError(httpStatus.NOT_FOUND, "Group chat not found");
+  }
+
+  if (chat.type !== "group") {
+    throw new AppError(httpStatus.BAD_REQUEST, "This API is only for group chats");
+  }
+
+  // Check if user is admin or group creator
+  const isAdmin = chat.admins.some(admin => admin.toString() === req.user._id.toString());
+  const isCreator = chat.createdBy.toString() === req.user._id.toString();
+
+  if (!isAdmin && !isCreator) {
+    throw new AppError(httpStatus.FORBIDDEN, "Only admins can add members to the group");
+  }
+
+  // Filter out existing participants
+  const existingParticipants = chat.participants.map(p => p.toString());
+  const newMembers = members.filter(m => !existingParticipants.includes(m.toString()));
+
+  if (newMembers.length === 0) {
+    throw new AppError(httpStatus.BAD_REQUEST, "All specified members are already in the group");
+  }
+
+  // Validate new member IDs
+  for (const memberId of newMembers) {
+    if (!mongoose.Types.ObjectId.isValid(memberId)) {
+      throw new AppError(httpStatus.BAD_REQUEST, `Invalid member ID: ${memberId}`);
+    }
+  }
+
+  // Add new members
+  chat.participants.push(...newMembers);
+  
+  // Initialize unread count for new members
+  newMembers.forEach(memberId => {
+    chat.unreadCount.set(memberId.toString(), 0);
+  });
+
+  await chat.save();
+
+  // Create system message for each new member
+  const addedByUser = await User.findById(req.user._id).select("name");
+  
+  for (const memberId of newMembers) {
+    const addedMember = await User.findById(memberId).select("name");
+    
+    const systemMessage = await Message.create({
+      chatId: chat._id,
+      sender: req.user._id,
+      text: `${addedByUser.name} added ${addedMember.name} to the group`,
+      messageType: "system",
+      isReadBy: [req.user._id]
+    });
+    
+    // Update last message
+    chat.lastMessage = systemMessage._id;
+    chat.lastMessageText = `${addedByUser.name} added a new member`;
+    chat.lastMessageAt = new Date();
+    await chat.save();
+  }
+
+  const populatedChat = await Chat.findById(chat._id)
+    .populate("participants", "name email profileImage")
+    .populate("admins", "name email profileImage")
+    .populate("createdBy", "name email profileImage");
+
+  const io = getIO();
+  
+  // Notify all existing participants
+  existingParticipants.forEach(participantId => {
+    io.to(`user:${participantId}`).emit("group-members-added", {
+      chatId: chat._id,
+      addedMembers: newMembers,
+      addedBy: req.user._id,
+      chat: populatedChat
+    });
+  });
+
+  // Notify new members and join them to socket room
+  newMembers.forEach(memberId => {
+    io.to(`user:${memberId}`).emit("added-to-group", populatedChat);
+    io.sockets.sockets.forEach(socket => {
+      if (socket.userId === memberId.toString()) {
+        socket.join(`chat:${chat._id}`);
+      }
+    });
+  });
+
+  // Send updates to chat room
+  io.to(`chat:${chat._id}`).emit("group-updated", populatedChat);
+
+  // Create notifications for new members
+  await createNotifications({
+    recipients: newMembers,
+    sender: req.user._id,
+    type: "group_member_added",
+    title: `Added to ${chat.name}`,
+    body: `${req.user.name} added you to the group "${chat.name}"`,
+    link: `/chat/${chat._id}`,
+    reference: chat._id,
+    referenceModel: "Chat",
+    metadata: {
+      chatId: chat._id.toString(),
+      groupName: chat.name,
+      addedBy: req.user.name
+    }
+  });
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: `${newMembers.length} member(s) added successfully`,
+    data: populatedChat
+  });
+});
+
+export const removeGroupMember = catchAsync(async (req, res) => {
+  const { chatId, memberId } = req.params;
+
+  if (!chatId || !mongoose.Types.ObjectId.isValid(chatId)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Valid chat ID is required");
+  }
+
+  if (!memberId || !mongoose.Types.ObjectId.isValid(memberId)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Valid member ID is required");
+  }
+
+  const chat = await Chat.findById(chatId);
+  
+  if (!chat) {
+    throw new AppError(httpStatus.NOT_FOUND, "Group chat not found");
+  }
+
+  if (chat.type !== "group") {
+    throw new AppError(httpStatus.BAD_REQUEST, "This API is only for group chats");
+  }
+
+  // Check if user is admin or group creator
+  const isAdmin = chat.admins.some(admin => admin.toString() === req.user._id.toString());
+  const isCreator = chat.createdBy.toString() === req.user._id.toString();
+
+  if (!isAdmin && !isCreator) {
+    throw new AppError(httpStatus.FORBIDDEN, "Only admins can remove members from the group");
+  }
+
+  // Check if member exists in group
+  const isMember = chat.participants.some(p => p.toString() === memberId);
+  if (!isMember) {
+    throw new AppError(httpStatus.NOT_FOUND, "Member not found in this group");
+  }
+
+  // Prevent removing creator
+  if (chat.createdBy.toString() === memberId) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Cannot remove the group creator");
+  }
+
+  // Remove member
+  chat.participants = chat.participants.filter(p => p.toString() !== memberId);
+  chat.admins = chat.admins.filter(admin => admin.toString() !== memberId);
+  chat.unreadCount.delete(memberId);
+  
+  await chat.save();
+
+  // Create system message
+  const removedByUser = await User.findById(req.user._id).select("name");
+  const removedMember = await User.findById(memberId).select("name");
+  
+  const systemMessage = await Message.create({
+    chatId: chat._id,
+    sender: req.user._id,
+    text: `${removedByUser.name} removed ${removedMember.name} from the group`,
+    messageType: "system",
+    isReadBy: [req.user._id]
+  });
+
+  chat.lastMessage = systemMessage._id;
+  chat.lastMessageText = `${removedByUser.name} removed a member`;
+  chat.lastMessageAt = new Date();
+  await chat.save();
+
+  const populatedChat = await Chat.findById(chat._id)
+    .populate("participants", "name email profileImage")
+    .populate("admins", "name email profileImage")
+    .populate("createdBy", "name email profileImage");
+
+  const io = getIO();
+  
+  // Notify remaining participants
+  chat.participants.forEach(participantId => {
+    io.to(`user:${participantId}`).emit("group-member-removed", {
+      chatId: chat._id,
+      removedMember: memberId,
+      removedBy: req.user._id,
+      chat: populatedChat
+    });
+  });
+
+  // Notify removed member and remove from socket room
+  io.to(`user:${memberId}`).emit("removed-from-group", {
+    chatId: chat._id,
+    groupName: chat.name,
+    removedBy: req.user.name
+  });
+  
+  io.sockets.sockets.forEach(socket => {
+    if (socket.userId === memberId) {
+      socket.leave(`chat:${chat._id}`);
+    }
+  });
+
+  // Update chat room
+  io.to(`chat:${chat._id}`).emit("group-updated", populatedChat);
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Member removed successfully",
+    data: populatedChat
+  });
+});
+
+export const leaveGroup = catchAsync(async (req, res) => {
+  const { chatId } = req.params;
+
+  if (!chatId || !mongoose.Types.ObjectId.isValid(chatId)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Valid chat ID is required");
+  }
+
+  const chat = await Chat.findById(chatId);
+  
+  if (!chat) {
+    throw new AppError(httpStatus.NOT_FOUND, "Group chat not found");
+  }
+
+  if (chat.type !== "group") {
+    throw new AppError(httpStatus.BAD_REQUEST, "This API is only for group chats");
+  }
+
+  const isMember = chat.participants.some(p => p.toString() === req.user._id.toString());
+  
+  if (!isMember) {
+    throw new AppError(httpStatus.BAD_REQUEST, "You are not a member of this group");
+  }
+
+  const isCreator = chat.createdBy.toString() === req.user._id.toString();
+
+  if (isCreator && chat.participants.length === 1) {
+    // If creator is the only member, delete the group
+    await Chat.findByIdAndDelete(chatId);
+    await Message.deleteMany({ chatId });
+    
+    const io = getIO();
+    io.to(`chat:${chatId}`).emit("group-deleted", { chatId });
+    
+    return sendResponse(res, {
+      statusCode: httpStatus.OK,
+      success: true,
+      message: "Group deleted as you were the only member"
+    });
+  }
+
+  if (isCreator && chat.participants.length > 1) {
+    // Transfer admin to another member
+    const newAdmin = chat.participants.find(p => p.toString() !== req.user._id.toString());
+    if (newAdmin) {
+      chat.admins = [newAdmin];
+    }
+  }
+
+  // Remove user from participants and admins
+  chat.participants = chat.participants.filter(p => p.toString() !== req.user._id.toString());
+  chat.admins = chat.admins.filter(admin => admin.toString() !== req.user._id.toString());
+  chat.unreadCount.delete(req.user._id.toString());
+  
+  await chat.save();
+
+  // Create system message
+  const leavingUser = await User.findById(req.user._id).select("name");
+  
+  const systemMessage = await Message.create({
+    chatId: chat._id,
+    sender: req.user._id,
+    text: `${leavingUser.name} left the group`,
+    messageType: "system",
+    isReadBy: []
+  });
+
+  chat.lastMessage = systemMessage._id;
+  chat.lastMessageText = `${leavingUser.name} left the group`;
+  chat.lastMessageAt = new Date();
+  await chat.save();
+
+  const populatedChat = await Chat.findById(chat._id)
+    .populate("participants", "name email profileImage")
+    .populate("admins", "name email profileImage")
+    .populate("createdBy", "name email profileImage");
+
+  const io = getIO();
+  
+  // Notify remaining participants
+  chat.participants.forEach(participantId => {
+    io.to(`user:${participantId}`).emit("member-left", {
+      chatId: chat._id,
+      leftMember: req.user._id,
+      chat: populatedChat
+    });
+  });
+
+  // Remove user from chat room
+  io.sockets.sockets.forEach(socket => {
+    if (socket.userId === req.user._id.toString()) {
+      socket.leave(`chat:${chat._id}`);
+    }
+  });
+
+  io.to(`chat:${chat._id}`).emit("group-updated", populatedChat);
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "You left the group successfully",
+    data: populatedChat
+  });
+});
+
+export const updateGroupSettings = catchAsync(async (req, res) => {
+  const { chatId } = req.params;
+  const { name, groupImage, settings } = req.body;
+
+  if (!chatId || !mongoose.Types.ObjectId.isValid(chatId)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Valid chat ID is required");
+  }
+
+  const chat = await Chat.findById(chatId);
+  
+  if (!chat) {
+    throw new AppError(httpStatus.NOT_FOUND, "Group chat not found");
+  }
+
+  if (chat.type !== "group") {
+    throw new AppError(httpStatus.BAD_REQUEST, "This API is only for group chats");
+  }
+
+  // Check if user is admin or creator
+  const isAdmin = chat.admins.some(admin => admin.toString() === req.user._id.toString());
+  const isCreator = chat.createdBy.toString() === req.user._id.toString();
+
+  if (!isAdmin && !isCreator) {
+    throw new AppError(httpStatus.FORBIDDEN, "Only admins can update group settings");
+  }
+
+  let updateMessage = "";
+  let updatedFields = [];
+
+  // Update group name
+  if (name && name.trim() && name.trim() !== chat.name) {
+    chat.name = name.trim();
+    updatedFields.push("name");
+    updateMessage += `changed group name to "${name.trim()}"`;
+  }
+
+  // Update group image
+  if (groupImage !== undefined) {
+    chat.groupImage = groupImage;
+    updatedFields.push("groupImage");
+    if (updateMessage) updateMessage += " and ";
+    updateMessage += groupImage ? "updated group image" : "removed group image";
+  }
+
+  // Update settings
+  if (settings) {
+    if (settings.allowMessagesFromNonAdmins !== undefined) {
+      chat.settings.allowMessagesFromNonAdmins = settings.allowMessagesFromNonAdmins;
+      updatedFields.push("allowMessagesFromNonAdmins");
+    }
+    if (settings.allowAddMembers !== undefined) {
+      chat.settings.allowAddMembers = settings.allowAddMembers;
+      updatedFields.push("allowAddMembers");
+    }
+    if (settings.description !== undefined) {
+      chat.description = settings.description;
+      updatedFields.push("description");
+    }
+  }
+
+  if (updatedFields.length === 0) {
+    throw new AppError(httpStatus.BAD_REQUEST, "No valid fields to update");
+  }
+
+  await chat.save();
+
+  // Create system message for significant updates
+  if (updatedFields.includes("name") || updatedFields.includes("groupImage")) {
+    const updatingUser = await User.findById(req.user._id).select("name");
+    
+    const systemMessage = await Message.create({
+      chatId: chat._id,
+      sender: req.user._id,
+      text: `${updatingUser.name} ${updateMessage}`,
+      messageType: "system",
+      isReadBy: [req.user._id]
+    });
+
+    chat.lastMessage = systemMessage._id;
+    chat.lastMessageText = `${updatingUser.name} updated group settings`;
+    chat.lastMessageAt = new Date();
+    await chat.save();
+  }
+
+  const populatedChat = await Chat.findById(chat._id)
+    .populate("participants", "name email profileImage")
+    .populate("admins", "name email profileImage")
+    .populate("createdBy", "name email profileImage");
+
+  const io = getIO();
+  io.to(`chat:${chat._id}`).emit("group-settings-updated", populatedChat);
+  io.to(`chat:${chat._id}`).emit("group-updated", populatedChat);
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Group settings updated successfully",
+    data: populatedChat
+  });
+});
+
+export const toggleAdminStatus = catchAsync(async (req, res) => {
+  const { chatId, memberId } = req.params;
+  const { makeAdmin } = req.body; // boolean
+
+  if (!chatId || !mongoose.Types.ObjectId.isValid(chatId)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Valid chat ID is required");
+  }
+
+  if (!memberId || !mongoose.Types.ObjectId.isValid(memberId)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Valid member ID is required");
+  }
+
+  const chat = await Chat.findById(chatId);
+  
+  if (!chat) {
+    throw new AppError(httpStatus.NOT_FOUND, "Group chat not found");
+  }
+
+  if (chat.type !== "group") {
+    throw new AppError(httpStatus.BAD_REQUEST, "This API is only for group chats");
+  }
+
+  // Check if user is creator
+  if (chat.createdBy.toString() !== req.user._id.toString()) {
+    throw new AppError(httpStatus.FORBIDDEN, "Only group creator can manage admins");
+  }
+
+  // Check if member exists in group
+  const isMember = chat.participants.some(p => p.toString() === memberId);
+  if (!isMember) {
+    throw new AppError(httpStatus.NOT_FOUND, "Member not found in this group");
+  }
+
+  const isCurrentlyAdmin = chat.admins.some(admin => admin.toString() === memberId);
+
+  if (makeAdmin && !isCurrentlyAdmin) {
+    chat.admins.push(memberId);
+    
+    const updatingUser = await User.findById(req.user._id).select("name");
+    const newAdmin = await User.findById(memberId).select("name");
+    
+    const systemMessage = await Message.create({
+      chatId: chat._id,
+      sender: req.user._id,
+      text: `${updatingUser.name} made ${newAdmin.name} an admin`,
+      messageType: "system",
+      isReadBy: [req.user._id]
+    });
+
+    chat.lastMessage = systemMessage._id;
+    chat.lastMessageText = `${updatingUser.name} made a new admin`;
+    chat.lastMessageAt = new Date();
+  } else if (!makeAdmin && isCurrentlyAdmin && chat.createdBy.toString() !== memberId) {
+    chat.admins = chat.admins.filter(admin => admin.toString() !== memberId);
+    
+    const updatingUser = await User.findById(req.user._id).select("name");
+    const removedAdmin = await User.findById(memberId).select("name");
+    
+    const systemMessage = await Message.create({
+      chatId: chat._id,
+      sender: req.user._id,
+      text: `${updatingUser.name} removed ${removedAdmin.name} as admin`,
+      messageType: "system",
+      isReadBy: [req.user._id]
+    });
+
+    chat.lastMessage = systemMessage._id;
+    chat.lastMessageText = `${updatingUser.name} removed admin rights`;
+    chat.lastMessageAt = new Date();
+  } else if (!makeAdmin && isCurrentlyAdmin && chat.createdBy.toString() === memberId) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Cannot remove creator's admin status");
+  } else {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid operation");
+  }
+
+  await chat.save();
+
+  const populatedChat = await Chat.findById(chat._id)
+    .populate("participants", "name email profileImage")
+    .populate("admins", "name email profileImage")
+    .populate("createdBy", "name email profileImage");
+
+  const io = getIO();
+  io.to(`chat:${chat._id}`).emit("group-admin-updated", populatedChat);
+  io.to(`user:${memberId}`).emit("admin-status-changed", {
+    chatId: chat._id,
+    isAdmin: makeAdmin
+  });
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: makeAdmin ? "Admin added successfully" : "Admin removed successfully",
+    data: populatedChat
+  });
+});
+
+export const getGroupDetails = catchAsync(async (req, res) => {
+  const { chatId } = req.params;
+
+  if (!chatId || !mongoose.Types.ObjectId.isValid(chatId)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Valid chat ID is required");
+  }
+
+  const chat = await Chat.findById(chatId)
+    .populate("participants", "name email profileImage isOnline lastSeen")
+    .populate("admins", "name email profileImage")
+    .populate("createdBy", "name email profileImage");
+
+  if (!chat) {
+    throw new AppError(httpStatus.NOT_FOUND, "Chat not found");
+  }
+
+  if (chat.type !== "group") {
+    throw new AppError(httpStatus.BAD_REQUEST, "This is not a group chat");
+  }
+
+  // Check if user is participant
+  const isParticipant = chat.participants.some(
+    p => p._id.toString() === req.user._id.toString()
+  );
+
+  if (!isParticipant) {
+    throw new AppError(httpStatus.FORBIDDEN, "You are not a member of this group");
+  }
+
+  // Get member count and additional stats
+  const memberCount = chat.participants.length;
+  const adminCount = chat.admins.length;
+  
+  // Get last message info
+  let lastMessage = null;
+  if (chat.lastMessage) {
+    lastMessage = await Message.findById(chat.lastMessage)
+      .populate("sender", "name email")
+      .select("text messageType createdAt attachments isDeletedForEveryone");
+  }
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Group details retrieved successfully",
+    data: {
+      ...chat.toObject(),
+      memberCount,
+      adminCount,
+      lastMessage
+    }
+  });
+});
+
+export const getUserGroups = catchAsync(async (req, res) => {
+  const { page = 1, limit = 20 } = req.query;
+
+  const skip = (parseInt(page) - 1) * parseInt(limit);
+
+  const groups = await Chat.find({
+    type: "group",
+    participants: req.user._id,
+    archivedBy: { $ne: req.user._id } // Exclude archived groups if needed
+  })
+    .populate("participants", "name email profileImage")
+    .populate("admins", "name email profileImage")
+    .populate("createdBy", "name email profileImage")
+    .populate({
+      path: "lastMessage",
+      populate: {
+        path: "sender",
+        select: "name email profileImage"
+      }
+    })
+    .sort({ lastMessageAt: -1, updatedAt: -1 })
+    .skip(skip)
+    .limit(parseInt(limit));
+
+  // Get unread counts for each group
+  const groupsWithUnread = groups.map(group => {
+    const groupObj = group.toObject();
+    groupObj.unreadCountForUser = group.unreadCount?.get(req.user._id.toString()) || 0;
+    return groupObj;
+  });
+
+  const totalGroups = await Chat.countDocuments({
+    type: "group",
+    participants: req.user._id
+  });
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Groups retrieved successfully",
+    data: {
+      groups: groupsWithUnread,
+      pagination: {
+        page: parseInt(page),
+        limit: parseInt(limit),
+        total: totalGroups,
+        totalPages: Math.ceil(totalGroups / parseInt(limit))
+      }
+    }
+  });
+});
+
+
+export const getGroupMessages = catchAsync(async (req, res) => {
+  const { chatId } = req.params;
+  const { page = 1, limit = 50, before } = req.query;
+
+  if (!chatId || !mongoose.Types.ObjectId.isValid(chatId)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Valid chat ID is required");
+  }
+
+  // Verify chat exists and user is participant
+  const chat = await Chat.findById(chatId);
+  if (!chat) {
+    throw new AppError(httpStatus.NOT_FOUND, "Chat not found");
+  }
+
+  if (chat.type !== "group") {
+    throw new AppError(httpStatus.BAD_REQUEST, "This is not a group chat");
+  }
+
+  const isParticipant = chat.participants.some(
+    p => p.toString() === req.user._id.toString()
+  );
+
+  if (!isParticipant) {
+    throw new AppError(httpStatus.FORBIDDEN, "You are not a member of this group");
+  }
+
+  const skip = (parseInt(page) - 1) * parseInt(limit);
+  const query = {
+    chatId,
+    deletedFor: { $ne: req.user._id }
+  };
+
+  // If 'before' timestamp is provided, get messages before that time
+  if (before && mongoose.Types.ObjectId.isValid(before)) {
+    query._id = { $lt: before };
+  }
+
+  const messages = await Message.find(query)
+    .populate("sender", "name email profileImage")
+    .populate({
+      path: "replyTo",
+      populate: {
+        path: "sender",
+        select: "name email profileImage"
+      }
+    })
+    .sort({ createdAt: -1 })
+    .skip(skip)
+    .limit(parseInt(limit));
+
+  const totalMessages = await Message.countDocuments(query);
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Group messages retrieved successfully",
+    data: {
+      messages: messages.reverse(), // Reverse to show oldest first
+      pagination: {
+        page: parseInt(page),
+        limit: parseInt(limit),
+        total: totalMessages,
+        totalPages: Math.ceil(totalMessages / parseInt(limit)),
+        hasMore: skip + parseInt(limit) < totalMessages
+      }
+    }
+  });
+});
+

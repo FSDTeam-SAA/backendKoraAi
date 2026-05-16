@@ -1,0 +1,523 @@
+import mongoose from "mongoose";
+import httpStatus from "http-status";
+import Inbox from "../model/inbox.model.js";
+import AppError from "../errors/AppError.js";
+import catchAsync from "../utils/catchAsync.js";
+import sendResponse from "../utils/sendResponse.js";
+
+export const getConversations = catchAsync(async (req, res) => {
+  const userId = req.user._id;
+
+  // Validate user ID
+  if (!mongoose.Types.ObjectId.isValid(userId)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid user ID");
+  }
+
+  // Fetch all conversations where user is a participant
+  const conversations = await Inbox.find({ participants: userId })
+    .populate("participants", "name email profileImage role")
+    .sort({ lastMessageAt: -1 });
+
+  // Calculate unread counts for each conversation
+  const conversationsWithUnread = conversations.map(conv => {
+    const unreadCount = conv.messages.filter(
+      msg => msg.sender_id.toString() !== userId.toString() && !msg.isRead
+    ).length;
+    
+    return {
+      ...conv.toObject(),
+      unreadCount
+    };
+  });
+
+  // Prepare summary
+  const summary = {
+    totalConversations: conversations.length,
+    unreadTotal: conversationsWithUnread.reduce((sum, c) => sum + c.unreadCount, 0),
+    groupChats: conversations.filter(c => c.isGroup).length,
+    directChats: conversations.filter(c => !c.isGroup).length
+  };
+
+  // Send response
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Conversations fetched successfully",
+    data: conversationsWithUnread,
+    meta: { summary }
+  });
+});
+
+export const getConversationById = catchAsync(async (req, res) => {
+  const { id } = req.params;
+  const userId = req.user._id;
+
+  // Validate conversation ID
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid conversation ID");
+  }
+
+  // Find conversation and verify user is a participant
+  const conversation = await Inbox.findOne({
+    _id: id,
+    participants: userId
+  }).populate("participants", "name email profileImage role");
+
+  // Check if conversation exists
+  if (!conversation) {
+    throw new AppError(httpStatus.NOT_FOUND, "Conversation not found or you don't have access");
+  }
+
+  // Mark messages as read when fetched
+  let updatedMessages = false;
+  conversation.messages.forEach(msg => {
+    if (msg.sender_id.toString() !== userId.toString() && !msg.isRead) {
+      msg.isRead = true;
+      msg.readAt = new Date();
+      updatedMessages = true;
+    }
+  });
+
+  if (updatedMessages) {
+    await conversation.save();
+  }
+
+  // Calculate unread count for response
+  const unreadCount = conversation.messages.filter(
+    msg => msg.sender_id.toString() !== userId.toString() && !msg.isRead
+  ).length;
+
+  // Send response
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Conversation fetched successfully",
+    data: {
+      ...conversation.toObject(),
+      unreadCount
+    }
+  });
+});
+
+export const sendMessage = catchAsync(async (req, res) => {
+  const { recipientId, content } = req.body;
+  const userId = req.user._id;
+
+  // Validate required fields
+  if (!recipientId || !content) {
+    throw new AppError(
+      httpStatus.BAD_REQUEST,
+      "Required fields: recipientId and content must be provided"
+    );
+  }
+
+  // Validate recipient ID
+  if (!mongoose.Types.ObjectId.isValid(recipientId)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid recipient ID");
+  }
+
+  // Prevent sending message to self
+  if (recipientId.toString() === userId.toString()) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Cannot send message to yourself");
+  }
+
+  // Validate content
+  const trimmedContent = content.trim();
+  if (trimmedContent.length === 0) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Message content cannot be empty");
+  }
+
+  if (trimmedContent.length > 5000) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Message cannot exceed 5000 characters");
+  }
+
+  // Find existing conversation or create new one
+  let conversation = await Inbox.findOne({
+    participants: { $all: [userId, recipientId] },
+    isGroup: false
+  });
+
+  if (!conversation) {
+    conversation = await Inbox.create({
+      participants: [userId, recipientId],
+      isGroup: false,
+      messages: [],
+      lastMessageAt: new Date()
+    });
+  }
+
+  // Add new message
+  const newMessage = {
+    sender_id: userId,
+    content: trimmedContent,
+    isRead: false,
+    sentAt: new Date()
+  };
+
+  conversation.messages.push(newMessage);
+  conversation.lastMessage = trimmedContent;
+  conversation.lastMessageAt = new Date();
+  await conversation.save();
+
+  // Get the newly added message
+  const savedMessage = conversation.messages[conversation.messages.length - 1];
+
+  // Populate sender info for response
+  const populatedMessage = {
+    ...savedMessage.toObject(),
+    sender: {
+      _id: userId,
+      name: req.user.name,
+      profileImage: req.user.profileImage
+    }
+  };
+
+  // Send response
+  sendResponse(res, {
+    statusCode: httpStatus.CREATED,
+    success: true,
+    message: "Message sent successfully",
+    data: {
+      message: populatedMessage,
+      conversationId: conversation._id
+    }
+  });
+});
+
+export const createGroupConversation = catchAsync(async (req, res) => {
+  const { participantIds, groupName } = req.body;
+  const userId = req.user._id;
+
+  // Validate participant IDs
+  if (!Array.isArray(participantIds) || participantIds.length < 2) {
+    throw new AppError(
+      httpStatus.BAD_REQUEST,
+      "Provide at least 2 participants for group conversation"
+    );
+  }
+
+  // Validate all participant IDs
+  const allParticipantIds = [userId.toString(), ...participantIds];
+  const uniqueParticipants = [...new Set(allParticipantIds)];
+
+  for (const pId of uniqueParticipants) {
+    if (!mongoose.Types.ObjectId.isValid(pId)) {
+      throw new AppError(httpStatus.BAD_REQUEST, `Invalid participant ID: ${pId}`);
+    }
+  }
+
+  // Validate group name
+  const trimmedGroupName = groupName?.trim();
+  if (!trimmedGroupName || trimmedGroupName.length === 0) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Group name is required");
+  }
+
+  if (trimmedGroupName.length > 50) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Group name cannot exceed 50 characters");
+  }
+
+  // Check if group already exists with same participants
+  const existingGroup = await Inbox.findOne({
+    participants: { $all: uniqueParticipants, $size: uniqueParticipants.length },
+    isGroup: true
+  });
+
+  if (existingGroup) {
+    throw new AppError(httpStatus.CONFLICT, "A group with these participants already exists");
+  }
+
+  // Create group conversation
+  const conversation = await Inbox.create({
+    participants: uniqueParticipants,
+    isGroup: true,
+    groupName: trimmedGroupName,
+    messages: [],
+    createdBy: userId,
+    createdAt: new Date(),
+    lastMessageAt: new Date()
+  });
+
+  // Populate participants info
+  const populatedConversation = await Inbox.findById(conversation._id)
+    .populate("participants", "name email profileImage role");
+
+  // Send response
+  sendResponse(res, {
+    statusCode: httpStatus.CREATED,
+    success: true,
+    message: "Group conversation created successfully",
+    data: populatedConversation
+  });
+});
+
+export const deleteMessage = catchAsync(async (req, res) => {
+  const { conversationId, messageId } = req.params;
+  const userId = req.user._id;
+
+  // Validate IDs
+  if (!mongoose.Types.ObjectId.isValid(conversationId)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid conversation ID");
+  }
+
+  if (!mongoose.Types.ObjectId.isValid(messageId)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid message ID");
+  }
+
+  // Find conversation
+  const conversation = await Inbox.findById(conversationId);
+  if (!conversation) {
+    throw new AppError(httpStatus.NOT_FOUND, "Conversation not found");
+  }
+
+  // Verify user is participant
+  if (!conversation.participants.includes(userId)) {
+    throw new AppError(httpStatus.FORBIDDEN, "You don't have access to this conversation");
+  }
+
+  // Find the message
+  const message = conversation.messages.id(messageId);
+  if (!message) {
+    throw new AppError(httpStatus.NOT_FOUND, "Message not found");
+  }
+
+  // Check permission - only sender can delete
+  if (message.sender_id.toString() !== userId.toString()) {
+    throw new AppError(httpStatus.FORBIDDEN, "You can only delete your own messages");
+  }
+
+  // Check if message is too old to delete (optional: 1 hour limit)
+  const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
+  if (message.sentAt < oneHourAgo) {
+    throw new AppError(
+      httpStatus.BAD_REQUEST,
+      "Messages can only be deleted within 1 hour of sending"
+    );
+  }
+
+  // Delete message
+  message.deleteOne();
+  
+  // Update last message if needed
+  if (conversation.messages.length > 0) {
+    const lastMsg = conversation.messages[conversation.messages.length - 1];
+    conversation.lastMessage = lastMsg.content;
+    conversation.lastMessageAt = lastMsg.sentAt;
+  } else {
+    conversation.lastMessage = null;
+    conversation.lastMessageAt = null;
+  }
+
+  await conversation.save();
+
+  // Send response
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Message deleted successfully",
+    data: null
+  });
+});
+
+export const markAsRead = catchAsync(async (req, res) => {
+  const { id } = req.params;
+  const userId = req.user._id;
+
+  // Validate conversation ID
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid conversation ID");
+  }
+
+  // Find conversation
+  const conversation = await Inbox.findById(id);
+  if (!conversation) {
+    throw new AppError(httpStatus.NOT_FOUND, "Conversation not found");
+  }
+
+  // Verify user is participant
+  if (!conversation.participants.includes(userId)) {
+    throw new AppError(httpStatus.FORBIDDEN, "You don't have access to this conversation");
+  }
+
+  // Mark unread messages as read
+  let updatedCount = 0;
+  conversation.messages.forEach(msg => {
+    if (msg.sender_id.toString() !== userId.toString() && !msg.isRead) {
+      msg.isRead = true;
+      msg.readAt = new Date();
+      updatedCount++;
+    }
+  });
+
+  if (updatedCount > 0) {
+    await conversation.save();
+  }
+
+  // Send response
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: `Marked ${updatedCount} message(s) as read`,
+    data: { updatedCount, conversationId: id }
+  });
+});
+
+export const searchMessages = catchAsync(async (req, res) => {
+  const { q = "" } = req.query;
+  const userId = req.user._id;
+
+  // Validate search query
+  const searchQuery = q.trim();
+  if (!searchQuery || searchQuery.length < 2) {
+    throw new AppError(
+      httpStatus.BAD_REQUEST,
+      "Search query must be at least 2 characters long"
+    );
+  }
+
+  // Find conversations with matching messages
+  const conversations = await Inbox.find({
+    participants: userId,
+    "messages.content": { $regex: searchQuery, $options: "i" }
+  }).populate("participants", "name email profileImage");
+
+  // Extract and format matching messages
+  const searchResults = [];
+  conversations.forEach(conversation => {
+    const matchingMessages = conversation.messages
+      .filter(msg => 
+        msg.content.toLowerCase().includes(searchQuery.toLowerCase())
+      )
+      .map(msg => ({
+        messageId: msg._id,
+        content: msg.content,
+        senderId: msg.sender_id,
+        sentAt: msg.sentAt,
+        isRead: msg.isRead,
+        conversationId: conversation._id,
+        conversationType: conversation.isGroup ? "group" : "direct",
+        conversationName: conversation.isGroup 
+          ? conversation.groupName 
+          : conversation.participants.find(p => p._id.toString() !== userId.toString())?.name
+      }));
+
+    searchResults.push(...matchingMessages);
+  });
+
+  // Sort by most recent
+  searchResults.sort((a, b) => new Date(b.sentAt) - new Date(a.sentAt));
+
+  // Send response
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Search completed successfully",
+    data: searchResults,
+    meta: {
+      query: searchQuery,
+      totalMatches: searchResults.length,
+      conversationsWithMatches: conversations.length
+    }
+  });
+});
+
+
+// Add participant to group conversation
+export const addGroupParticipant = catchAsync(async (req, res) => {
+  const { id } = req.params;
+  const { participantId } = req.body;
+  const userId = req.user._id;
+
+  // Validate IDs
+  if (!mongoose.Types.ObjectId.isValid(id) || !mongoose.Types.ObjectId.isValid(participantId)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid ID(s)");
+  }
+
+  // Find conversation
+  const conversation = await Inbox.findById(id);
+  if (!conversation) {
+    throw new AppError(httpStatus.NOT_FOUND, "Conversation not found");
+  }
+
+  // Verify it's a group and user is admin/creator
+  if (!conversation.isGroup) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Cannot add participants to direct chat");
+  }
+
+  // Check if user is creator or has admin rights
+  if (conversation.createdBy?.toString() !== userId.toString()) {
+    throw new AppError(httpStatus.FORBIDDEN, "Only group creator can add participants");
+  }
+
+  // Check if participant already exists
+  if (conversation.participants.includes(participantId)) {
+    throw new AppError(httpStatus.CONFLICT, "Participant already in group");
+  }
+
+  // Add participant
+  conversation.participants.push(participantId);
+  
+  // Add system message
+  conversation.messages.push({
+    sender_id: userId,
+    content: `Added a new participant to the group`,
+    isRead: false,
+    sentAt: new Date(),
+    isSystemMessage: true
+  });
+
+  await conversation.save();
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Participant added to group",
+    data: conversation
+  });
+});
+
+
+//OPTIONAL
+// Leave group conversation
+export const leaveGroup = catchAsync(async (req, res) => {
+  const { id } = req.params;
+  const userId = req.user._id;
+
+  // Validate ID
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid conversation ID");
+  }
+
+  // Find conversation
+  const conversation = await Inbox.findById(id);
+  if (!conversation) {
+    throw new AppError(httpStatus.NOT_FOUND, "Conversation not found");
+  }
+
+  // Verify it's a group
+  if (!conversation.isGroup) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Cannot leave direct chat");
+  }
+
+  // Remove participant
+  conversation.participants = conversation.participants.filter(
+    p => p.toString() !== userId.toString()
+  );
+
+  // Add system message
+  conversation.messages.push({
+    sender_id: userId,
+    content: "Left the group",
+    isRead: false,
+    sentAt: new Date(),
+    isSystemMessage: true
+  });
+
+  await conversation.save();
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Left the group successfully",
+    data: null
+  });
+});
