@@ -13,6 +13,16 @@ const territorySchema = new Schema(
       default: "",
     },
 
+    zipCodes: {
+      type: [String],
+      default: [],
+    },
+
+    description: {
+      type: String,
+      default: "",
+    },
+
     assigned_partner_id: {
       type: Schema.Types.ObjectId,
       ref: "User",

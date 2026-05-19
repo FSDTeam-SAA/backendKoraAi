@@ -93,7 +93,7 @@ export const getAccountingDashboard = catchAsync(async (req, res) => {
 
 // ─── getAllInvoices ────────────────────────────────────────────────────────────
 export const getAllInvoices = catchAsync(async (req, res) => {
-  const { page = 1, limit = 10, status, type, startDate, endDate } = req.query;
+  const { page = 1, limit = 10, status, type, startDate, endDate, search } = req.query;
 
   const filter = { owner_id: req.user._id };
   if (status) filter.status = status;
@@ -105,11 +105,30 @@ export const getAllInvoices = catchAsync(async (req, res) => {
     };
   }
 
+  if (search) {
+    const searchRegex = new RegExp(search, "i");
+    const matchingCustomers = await Customer.find({
+      $or: [
+        { name: searchRegex },
+        { email: searchRegex },
+        { phone: searchRegex },
+      ],
+    }).select("_id");
+
+    const customerIds = matchingCustomers.map((customer) => customer._id);
+
+    filter.$or = [
+      { transaction_id: searchRegex },
+      { description: searchRegex },
+      { customer_id: { $in: customerIds } },
+    ];
+  }
+
   const skip = (Number(page) - 1) * Number(limit);
   const [invoices, total] = await Promise.all([
     Accounting.find(filter)
       .populate("customer_id", "name email phone")
-      .populate("appointment_id", "date_time services")
+      .populate("appointment_id", "appointmentDate startTime endTime status")
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(Number(limit)),

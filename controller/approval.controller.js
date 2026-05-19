@@ -67,11 +67,16 @@ export const approveItem = catchAsync(async (req, res) => {
 
   // Notify requester
   await Notification.create({
-    recipient_id: approval.requester_id._id,
-    sender_id: req.user._id,
+    recipient: approval.requester_id._id,
+    sender: req.user._id,
     title: "Request Approved",
-    message: `Your ${approval.type.replace("_", " ")} request has been approved`,
-    type: "approval",
+    body: `Your ${approval.type.replace("_", " ")} request has been approved`,
+    type: "system",
+    metadata: {
+      category: "approval",
+      approvalId: approval._id,
+      status: "approved",
+    },
   });
 
   sendResponse(res, {
@@ -99,11 +104,16 @@ export const rejectItem = catchAsync(async (req, res) => {
   if (!approval) throw new AppError(404, "Approval not found");
 
   await Notification.create({
-    recipient_id: approval.requester_id._id,
-    sender_id: req.user._id,
+    recipient: approval.requester_id._id,
+    sender: req.user._id,
     title: "Request Rejected",
-    message: `Your ${approval.type.replace("_", " ")} request was rejected`,
-    type: "approval",
+    body: `Your ${approval.type.replace("_", " ")} request was rejected`,
+    type: "system",
+    metadata: {
+      category: "approval",
+      approvalId: approval._id,
+      status: "rejected",
+    },
   });
 
   sendResponse(res, {

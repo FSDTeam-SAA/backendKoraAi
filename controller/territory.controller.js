@@ -6,6 +6,8 @@ import AppError from "../errors/AppError.js";
 import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/sendResponse.js";
 
+const LEAD_STATUSES = ["new", "contacted", "qualified", "proposal", "won", "lost"];
+
 export const createTerritory = catchAsync(async (req, res) => {
   const { name, region, zipCodes, assigned_partner_id, description } = req.body;
 
@@ -348,11 +350,10 @@ export const getTerritoryLeads = catchAsync(async (req, res) => {
   // Build filter
   const filter = { territory_id: id };
   if (status) {
-    const validStatuses = ["new", "contacted", "qualified", "proposal", "negotiation", "won", "lost"];
-    if (!validStatuses.includes(status)) {
+    if (!LEAD_STATUSES.includes(status)) {
       throw new AppError(
         httpStatus.BAD_REQUEST,
-        `Status must be one of: ${validStatuses.join(", ")}`
+        `Status must be one of: ${LEAD_STATUSES.join(", ")}`
       );
     }
     filter.status = status;

@@ -421,14 +421,20 @@ export const getAppointments = catchAsync(async (req, res) => {
     };
   }
 
-  const populateField =
-    req.user.role === "user"
-      ? { path: "employee", select: "name email phoneNumber profileImage" }
-      : { path: "client", select: "name email phoneNumber profileImage" };
+  let appointmentsQuery = Appointment.find(query).sort({
+    appointmentDate: 1,
+    startTime: 1,
+  });
 
-  let appointmentsQuery = Appointment.find(query)
-    .populate(populateField)
-    .sort({ appointmentDate: 1, startTime: 1 });
+  if (req.user.role === "user") {
+    appointmentsQuery = appointmentsQuery.populate("employee", "name email phoneNumber profileImage");
+  } else if (req.user.role === "employee") {
+    appointmentsQuery = appointmentsQuery.populate("client", "name email phoneNumber profileImage");
+  } else {
+    appointmentsQuery = appointmentsQuery
+      .populate("client", "name email phoneNumber profileImage")
+      .populate("employee", "name email phoneNumber profileImage");
+  }
 
   if (limit) {
     appointmentsQuery = appointmentsQuery.limit(Number(limit));

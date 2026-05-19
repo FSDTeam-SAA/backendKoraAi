@@ -43,6 +43,26 @@ const koraGoSchema = new Schema(
       type: Date,
       default: null,
     },
+
+    activatedAt: {
+      type: Date,
+      default: null,
+    },
+
+    deviceInfo: {
+      type: Schema.Types.Mixed,
+      default: null,
+    },
+
+    appVersion: {
+      type: String,
+      default: "",
+    },
+
+    lastLocation: {
+      type: Schema.Types.Mixed,
+      default: null,
+    },
   },
 
   {

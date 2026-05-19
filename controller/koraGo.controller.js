@@ -7,7 +7,7 @@ import Request from "../model/request.model.js";
 import AppError from "../errors/AppError.js";
 import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/sendResponse.js";
-import { sendEmail} from "../utils/sendEmail.js";
+import { inviteEmailTemplate, sendEmail } from "../utils/sendEmail.js";
 import crypto from "crypto";
 
 export const getKoraGoOverview = catchAsync(async (req, res) => {
@@ -298,7 +298,7 @@ export const getRequestsFromApp = catchAsync(async (req, res) => {
   };
   
   if (type) {
-    filter.requestType = type;
+    filter.type = type;
   }
 
   // Calculate pagination
@@ -316,9 +316,9 @@ export const getRequestsFromApp = catchAsync(async (req, res) => {
 
   // Group requests by type
   const requestsByType = requests.reduce((acc, req) => {
-    const type = req.requestType || "other";
-    if (!acc[type]) acc[type] = [];
-    acc[type].push(req);
+    const requestType = req.type || "other";
+    if (!acc[requestType]) acc[requestType] = [];
+    acc[requestType].push(req);
     return acc;
   }, {});
 

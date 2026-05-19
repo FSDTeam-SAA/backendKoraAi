@@ -29,6 +29,16 @@ const messageSchema = new Schema(
       type: Date,
       default: null,
     },
+
+    sentAt: {
+      type: Date,
+      default: Date.now,
+    },
+
+    isSystemMessage: {
+      type: Boolean,
+      default: false,
+    },
   },
 
   {
@@ -65,6 +75,12 @@ const inboxSchema = new Schema(
 
     lastMessageAt: {
       type: Date,
+      default: null,
+    },
+
+    createdBy: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
       default: null,
     },
   },

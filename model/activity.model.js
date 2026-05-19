@@ -1,103 +1,70 @@
 import mongoose, { Schema } from "mongoose";
 
-const accountingSchema = new Schema(
+const activitySchema = new Schema(
   {
-    transaction_id: {
-      type: String,
-      unique: true,
-    },
-
-    owner_id: {
-      type: Schema.Types.ObjectId,
-      ref: "User",
-      required: true,
-    },
-
     user_id: {
       type: Schema.Types.ObjectId,
       ref: "User",
       default: null,
+      index: true,
     },
 
-    customer_id: {
-      type: Schema.Types.ObjectId,
-      ref: "Customer",
-      default: null,
-    },
-
-    amount: {
-      type: Number,
+    action: {
+      type: String,
       required: true,
-    },
-
-    type: {
-      type: String,
-      enum: [
-        "invoice",
-        "payment",
-        "refund",
-        "expense",
-      ],
-      default: "invoice",
-    },
-
-    status: {
-      type: String,
-      enum: [
-        "pending",
-        "paid",
-        "overdue",
-        "cancelled",
-      ],
-      default: "pending",
-    },
-
-    dueDate: {
-      type: Date,
-      default: null,
-    },
-
-    transaction_date: {
-      type: Date,
-      default: Date.now,
+      trim: true,
     },
 
     description: {
       type: String,
       default: "",
+      trim: true,
     },
 
-    appointment_id: {
-      type: Schema.Types.ObjectId,
-      ref: "Appointment",
-      default: null,
+    type: {
+      type: String,
+      default: "system_event",
+      trim: true,
+      index: true,
+    },
+
+    entity: {
+      entityType: {
+        type: String,
+        default: "",
+        trim: true,
+      },
+      entityId: {
+        type: Schema.Types.ObjectId,
+        default: null,
+      },
+      entityName: {
+        type: String,
+        default: "",
+        trim: true,
+      },
+    },
+
+    metadata: {
+      type: Schema.Types.Mixed,
+      default: {},
+    },
+
+    timestamp: {
+      type: Date,
+      default: Date.now,
+      index: true,
     },
   },
-
   {
     timestamps: true,
   }
 );
 
+activitySchema.index({ type: 1, timestamp: -1 });
+activitySchema.index({ "entity.entityType": 1, "entity.entityId": 1, timestamp: -1 });
 
-accountingSchema.pre(
-  "save",
-  function () {
+const Activity =
+  mongoose.models.Activity || mongoose.model("Activity", activitySchema);
 
-    if (!this.transaction_id) {
-      this.transaction_id =
-        "INV-" +
-        new Date().getFullYear() +
-        "-" +
-        String(Date.now()).slice(-6);
-    }
-  }
-);
-
-
-const Accounting = mongoose.model(
-  "Accounting",
-  accountingSchema
-);
-
-export default Accounting;
+export default Activity;

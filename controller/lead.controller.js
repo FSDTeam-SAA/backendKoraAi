@@ -8,6 +8,8 @@ import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/sendResponse.js";
 import ai from "../utils/gemini.js";
 
+const LEAD_STATUSES = ["new", "contacted", "qualified", "proposal", "won", "lost"];
+
 export const createLead = catchAsync(async (req, res) => {
   const { name, email, phone, company, source, territory_id, estimatedValue, notes } = req.body;
   const userId = req.user._id;
@@ -89,11 +91,10 @@ export const getAllLeads = catchAsync(async (req, res) => {
   
   // Additional filters
   if (status) {
-    const validStatuses = ["new", "contacted", "qualified", "proposal", "negotiation", "won", "lost"];
-    if (!validStatuses.includes(status)) {
+    if (!LEAD_STATUSES.includes(status)) {
       throw new AppError(
         httpStatus.BAD_REQUEST,
-        `Status must be one of: ${validStatuses.join(", ")}`
+        `Status must be one of: ${LEAD_STATUSES.join(", ")}`
       );
     }
     filter.status = status;
@@ -327,11 +328,10 @@ export const changeLeadStatus = catchAsync(async (req, res) => {
   }
 
   // Validate status
-  const validStatuses = ["new", "contacted", "qualified", "proposal", "negotiation", "won", "lost"];
-  if (!status || !validStatuses.includes(status)) {
+  if (!status || !LEAD_STATUSES.includes(status)) {
     throw new AppError(
       httpStatus.BAD_REQUEST,
-      `Status must be one of: ${validStatuses.join(", ")}`
+      `Status must be one of: ${LEAD_STATUSES.join(", ")}`
     );
   }
 
@@ -613,12 +613,12 @@ export const generateLeads = catchAsync(async (req, res) => {
   - address (complete address)
   - website (business website URL)
   - rating (number between 1-5)
+  - estimatedValue (positive number)
   - businessType (exactly: ${businessType})
   
   Make the data realistic and varied.`;
 
   let generatedLeads = [];
-  let usedFallback = false;
 
   try {
     // Generate leads using AI
@@ -644,52 +644,42 @@ export const generateLeads = catchAsync(async (req, res) => {
       company: lead.company?.trim(),
       address: lead.address?.trim(),
       website: lead.website?.trim(),
-      rating: lead.rating || Math.floor(Math.random() * 5) + 1,
+      rating: Math.max(0, Number(lead.rating) || 0),
       businessType: businessType,
       source: "lead_generator",
       owner_id: userId,
       status: "new",
-      score: Math.floor(Math.random() * 40) + 60, // Random score between 60-100
-      estimatedValue: Math.floor(Math.random() * 5000) + 500 // Random value 500-5500
+      score: Math.min(
+        100,
+        Math.max(
+          0,
+          Number(lead.score) || Math.round((Number(lead.rating) || 0) * 20)
+        )
+      ),
+      estimatedValue: Math.max(0, Number(lead.estimatedValue) || 0)
     }));
 
     generatedLeads = await Lead.insertMany(leadsToInsert);
   } catch (error) {
     console.error("AI lead generation failed:", error.message);
-    usedFallback = true;
-
-    // Fallback: Create demo leads
-    const demoLeads = [];
-    for (let i = 1; i <= count; i++) {
-      demoLeads.push({
-        name: `Demo Lead ${i}`,
-        email: `demo${i}@example.com`,
-        phone: `+123456789${i}`,
-        company: `${businessType} ${i}`,
-        address: `${location}, Main Street ${i}`,
-        source: "lead_generator",
-        owner_id: userId,
-        status: "new",
-        score: Math.floor(Math.random() * 40) + 60,
-        businessType: businessType,
-        estimatedValue: Math.floor(Math.random() * 5000) + 500
-      });
-    }
-    generatedLeads = await Lead.insertMany(demoLeads);
+    throw new AppError(
+      httpStatus.BAD_GATEWAY,
+      "Lead generation failed. No demo data was created."
+    );
   }
 
   // Send response
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: `${generatedLeads.length} leads generated ${usedFallback ? "(using demo data)" : "using AI"}`,
+    message: `${generatedLeads.length} leads generated using AI`,
     data: generatedLeads,
     meta: {
       generated: generatedLeads.length,
       location,
       businessType,
       radius,
-      usedAI: !usedFallback
+      usedAI: true
     }
   });
 });
@@ -762,9 +752,8 @@ export const bulkUpdateLeadStatus = catchAsync(async (req, res) => {
   }
 
   // Validate status
-  const validStatuses = ["new", "contacted", "qualified", "proposal", "negotiation", "won", "lost"];
-  if (!status || !validStatuses.includes(status)) {
-    throw new AppError(httpStatus.BAD_REQUEST, `Invalid status. Must be one of: ${validStatuses.join(", ")}`);
+  if (!status || !LEAD_STATUSES.includes(status)) {
+    throw new AppError(httpStatus.BAD_REQUEST, `Invalid status. Must be one of: ${LEAD_STATUSES.join(", ")}`);
   }
 
   // Validate all IDs

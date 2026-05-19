@@ -21,11 +21,15 @@ export const createRequest = catchAsync(async (req, res) => {
 
  
   await Notification.create({
-    recipient_id: owner_id,
-    sender_id: req.user._id,
+    recipient: owner_id,
+    sender: req.user._id,
     title: "New Employee Request",
-    message: `An employee submitted a ${type.replace("_", " ")} request`,
-    type: "request",
+    body: `An employee submitted a ${type.replace("_", " ")} request`,
+    type: "system",
+    metadata: {
+      category: "request",
+      requestType: type,
+    },
   });
 
   sendResponse(res, {
@@ -97,11 +101,16 @@ export const approveRequest = catchAsync(async (req, res) => {
 
   // Notify employee
   await Notification.create({
-    recipient_id: request.employees_id._id,
-    sender_id: req.user._id,
+    recipient: request.employees_id._id,
+    sender: req.user._id,
     title: "Request Approved",
-    message: `Your ${request.type.replace("_", " ")} request has been approved`,
-    type: "request",
+    body: `Your ${request.type.replace("_", " ")} request has been approved`,
+    type: "system",
+    metadata: {
+      category: "request",
+      requestId: request._id,
+      status: "approved",
+    },
   });
 
   sendResponse(res, {
@@ -126,11 +135,16 @@ export const rejectRequest = catchAsync(async (req, res) => {
 
   // Notify employee
   await Notification.create({
-    recipient_id: request.employees_id._id,
-    sender_id: req.user._id,
+    recipient: request.employees_id._id,
+    sender: req.user._id,
     title: "Request Rejected",
-    message: `Your ${request.type.replace("_", " ")} request was rejected`,
-    type: "request",
+    body: `Your ${request.type.replace("_", " ")} request was rejected`,
+    type: "system",
+    metadata: {
+      category: "request",
+      requestId: request._id,
+      status: "rejected",
+    },
   });
 
   sendResponse(res, {

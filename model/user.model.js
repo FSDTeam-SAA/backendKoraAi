@@ -26,23 +26,16 @@ const userSchema = new Schema(
       select: false,
     },
 
-    role: {
+      role: {
       type: String,
-      enum: ["user", "admin", "employee"],
-      default: "user",
+      enum: [
+        "admin",
+        "sale_partner",
+        "business_owner",
+        "employee",
+      ],
+      default: "business_owner",
     },
-
-
-    //   role: {
-    //   type: String,
-    //   enum: [
-    //     "admin",
-    //     "sale_partner",
-    //     "business_owner",
-    //     "employee",
-    //   ],
-    //   default: "business_owner",
-    // },
 
 
     addedBy: {

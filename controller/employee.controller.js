@@ -7,7 +7,29 @@ import AppError from "../errors/AppError.js";
 import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/sendResponse.js";
 import { generateOTP, hashOTP } from "../utils/commonMethod.js";
-import { sendEmail} from "../utils/sendEmail.js";
+import { otpEmailTemplate, sendEmail } from "../utils/sendEmail.js";
+
+const EMPLOYEE_STATUSES = ["working", "on_break", "on_leave", "off"];
+const ACTIVE_EMPLOYEE_STATUSES = ["working", "on_break"];
+const APPOINTMENT_ACTIVE_STATUSES = ["upcoming", "rescheduled", "started", "ongoing"];
+const APPOINTMENT_NON_CANCELLED_STATUSES = [
+  "upcoming",
+  "rescheduled",
+  "started",
+  "ongoing",
+  "completed",
+  "no_show",
+];
+
+const buildTimeOnDate = (dateValue, timeString) => {
+  const date = new Date(dateValue);
+  const [hours, minutes] = String(timeString || "00:00")
+    .split(":")
+    .map((value) => Number(value));
+
+  date.setHours(hours || 0, minutes || 0, 0, 0);
+  return date;
+};
 
 export const createEmployee = catchAsync(async (req, res) => {
   const { name, email, password, phoneNumber, position, workingHours, daysOff } = req.body;
@@ -50,7 +72,7 @@ export const createEmployee = catchAsync(async (req, res) => {
     position: position || "Barber",
     workingHours: workingHours || { start: "09:00", end: "18:00" },
     daysOff: daysOff || ["sunday"],
-    status: "active"
+    status: "working"
   });
 
  
@@ -77,11 +99,10 @@ export const getAllEmployees = catchAsync(async (req, res) => {
   const filter = { owner_id: userId };
  
   if (status) {
-    const validStatuses = ["active", "inactive", "on_leave"];
-    if (!validStatuses.includes(status)) {
+    if (!EMPLOYEE_STATUSES.includes(status)) {
       throw new AppError(
         httpStatus.BAD_REQUEST,
-        "Status must be one of: active, inactive, on_leave"
+        `Status must be one of: ${EMPLOYEE_STATUSES.join(", ")}`
       );
     }
     filter.status = status;
@@ -103,8 +124,13 @@ export const getAllEmployees = catchAsync(async (req, res) => {
   // Calculate summary statistics
   const summary = {
     totalEmployees: total,
-    activeEmployees: employees.filter(e => e.status === "active").length,
-    totalAppointments: 0 // Would need additional aggregation for real stats
+    activeEmployees: employees.filter((employee) =>
+      ACTIVE_EMPLOYEE_STATUSES.includes(employee.status)
+    ).length,
+    totalAppointments: employees.reduce(
+      (sum, employee) => sum + (employee.totalAppointments || 0),
+      0
+    ),
   };
 
   // Send response
@@ -141,9 +167,9 @@ export const getEmployeeById = catchAsync(async (req, res) => {
   }
 
   const upcomingAppointments = await Appointment.countDocuments({
-    employees_id: employee.userId,
-    date_time: { $gte: new Date() },
-    status: { $ne: "cancelled" }
+    employee: employee.userId,
+    appointmentDate: { $gte: new Date() },
+    status: { $in: APPOINTMENT_ACTIVE_STATUSES }
   });
 
   
@@ -250,9 +276,9 @@ export const deleteEmployee = catchAsync(async (req, res) => {
 
   // Check for future appointments
   const futureAppointments = await Appointment.countDocuments({
-    employees_id: employee.userId,
-    date_time: { $gte: new Date() },
-    status: { $ne: "cancelled" }
+    employee: employee.userId,
+    appointmentDate: { $gte: new Date() },
+    status: { $in: APPOINTMENT_ACTIVE_STATUSES }
   });
 
   if (futureAppointments > 0) {
@@ -285,42 +311,51 @@ export const getEmployeeSchedule = catchAsync(async (req, res) => {
   }
 
   // Find employee to get user ID
-  const employee = await Employee.findById(id);
+  const employee = await Employee.findById(id).populate(
+    "userId",
+    "name email phoneNumber profileImage"
+  );
   if (!employee) {
     throw new AppError(httpStatus.NOT_FOUND, "Employee not found");
   }
 
   // Build date filter
-  const filter = { employees_id: employee.userId };
+  const filter = { employee: employee.userId._id };
   if (startDate && endDate) {
-    filter.date_time = {
+    filter.appointmentDate = {
       $gte: new Date(startDate),
       $lte: new Date(endDate)
     };
   } else {
     // Default to next 7 days
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
     const nextWeek = new Date();
     nextWeek.setDate(nextWeek.getDate() + 7);
-    filter.date_time = {
-      $gte: new Date(),
+    nextWeek.setHours(23, 59, 59, 999);
+
+    filter.appointmentDate = {
+      $gte: today,
       $lte: nextWeek
     };
   }
 
   // Fetch appointments
   const appointments = await Appointment.find(filter)
-    .populate("customer_id", "name phone profileImage")
-    .sort({ date_time: 1 });
+    .populate("client", "name email phoneNumber profileImage")
+    .sort({ appointmentDate: 1, startTime: 1 });
 
   // Format schedule
   const schedule = appointments.map(app => ({
     id: app._id,
-    customer: app.customer_id,
-    dateTime: app.date_time,
-    duration: app.duration,
-    services: app.services,
+    customer: app.client,
+    date: app.appointmentDate,
+    startTime: app.startTime,
+    endTime: app.endTime,
     status: app.status,
-    totalPrice: app.totalPrice
+    bookingNotes: app.bookingNotes,
+    startedAt: app.startedAt,
+    completedAt: app.completedAt,
   }));
 
   // Send response
@@ -415,39 +450,32 @@ export const getEmployeePerformance = catchAsync(async (req, res) => {
     throw new AppError(httpStatus.NOT_FOUND, "Employee not found");
   }
 
-  // Get appointment statistics
-  const stats = await Appointment.aggregate([
-    { $match: { employees_id: employee.userId } },
-    {
-      $group: {
-        _id: "$status",
-        count: { $sum: 1 },
-        revenue: { $sum: "$totalPrice" }
-      }
-    }
-  ]);
-
-  // Get monthly performance
+  const employeeUserId = employee.userId?._id;
   const currentMonth = new Date();
   currentMonth.setDate(1);
   currentMonth.setHours(0, 0, 0, 0);
 
-  const monthlyStats = await Appointment.aggregate([
-    {
-      $match: {
-        employees_id: employee.userId,
-        date_time: { $gte: currentMonth },
-        status: "confirmed"
+  const [stats, monthlyAppointments] = await Promise.all([
+    Appointment.aggregate([
+      { $match: { employee: employeeUserId } },
+      {
+        $group: {
+          _id: "$status",
+          count: { $sum: 1 },
+        }
       }
-    },
-    {
-      $group: {
-        _id: null,
-        totalAppointments: { $sum: 1 },
-        totalRevenue: { $sum: "$totalPrice" }
-      }
-    }
+    ]),
+    Appointment.countDocuments({
+      employee: employeeUserId,
+      appointmentDate: { $gte: currentMonth },
+      status: { $in: APPOINTMENT_NON_CANCELLED_STATUSES },
+    }),
   ]);
+
+  const getStatusCount = (statusKey) =>
+    stats.find((item) => item._id === statusKey)?.count || 0;
+
+  const totalAppointments = stats.reduce((sum, item) => sum + item.count, 0);
 
   // Format statistics
   const performanceData = {
@@ -458,15 +486,22 @@ export const getEmployeePerformance = catchAsync(async (req, res) => {
       joinDate: employee.createdAt
     },
     lifetimeStats: {
-      totalAppointments: stats.reduce((sum, s) => sum + s.count, 0),
-      totalRevenue: stats.reduce((sum, s) => sum + s.revenue, 0),
-      completedAppointments: stats.find(s => s._id === "confirmed")?.count || 0,
-      cancelledAppointments: stats.find(s => s._id === "cancelled")?.count || 0,
-      pendingAppointments: stats.find(s => s._id === "pending")?.count || 0
+      totalAppointments,
+      totalRevenue: employee.totalRevenue || 0,
+      completedAppointments: getStatusCount("completed"),
+      cancelledAppointments: getStatusCount("cancelled"),
+      upcomingAppointments:
+        getStatusCount("upcoming") +
+        getStatusCount("rescheduled") +
+        getStatusCount("started") +
+        getStatusCount("ongoing"),
+      noShows: getStatusCount("no_show"),
+      averageRating: employee.avgRating || 0,
+      utilizationRate: employee.utilizationRate || 0,
     },
     monthlyPerformance: {
-      appointments: monthlyStats[0]?.totalAppointments || 0,
-      revenue: monthlyStats[0]?.totalRevenue || 0,
+      appointments: monthlyAppointments,
+      revenue: 0,
       month: currentMonth.toLocaleString('default', { month: 'long' })
     },
     statusBreakdown: stats
@@ -491,11 +526,10 @@ export const toggleEmployeeStatus = catchAsync(async (req, res) => {
   }
 
   // Validate status
-  const validStatuses = ["active", "inactive", "on_leave"];
-  if (!status || !validStatuses.includes(status)) {
+  if (!status || !EMPLOYEE_STATUSES.includes(status)) {
     throw new AppError(
       httpStatus.BAD_REQUEST,
-      `Status must be one of: ${validStatuses.join(", ")}`
+      `Status must be one of: ${EMPLOYEE_STATUSES.join(", ")}`
     );
   }
 
@@ -512,11 +546,11 @@ export const toggleEmployeeStatus = catchAsync(async (req, res) => {
   }
 
   // If setting to inactive or on_leave, check for future appointments
-  if (status === "inactive" || status === "on_leave") {
+  if (status === "off" || status === "on_leave") {
     const futureAppointments = await Appointment.countDocuments({
-      employees_id: employee.userId,
-      date_time: { $gte: new Date() },
-      status: { $ne: "cancelled" }
+      employee: employee.userId,
+      appointmentDate: { $gte: new Date() },
+      status: { $in: APPOINTMENT_ACTIVE_STATUSES }
     });
 
     if (futureAppointments > 0) {

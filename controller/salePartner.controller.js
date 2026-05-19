@@ -11,7 +11,7 @@ import AppError from "../errors/AppError.js";
 import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/sendResponse.js";
 import { generateOTP, hashOTP } from "../utils/commonMethod.js";
-import { sendEmail} from "../utils/sendEmail.js";
+import { otpEmailTemplate, sendEmail } from "../utils/sendEmail.js";
 
 export const getPartnerDashboard = catchAsync(async (req, res) => {
   const partnerId = req.user._id;
@@ -117,7 +117,9 @@ export const createPartner = catchAsync(async (req, res) => {
   }
 
   // Check if email already exists
-  const existingUser = await User.isUserExistsByEmail(email);
+  const existingUser = await User.findOne({
+    email: email.toLowerCase().trim(),
+  });
   if (existingUser) {
     throw new AppError(httpStatus.CONFLICT, "Email already registered");
   }
@@ -144,9 +146,8 @@ export const createPartner = catchAsync(async (req, res) => {
     name: name.trim(),
     email: email.toLowerCase().trim(),
     password,
-    phoneNumber: phoneNumber?.trim(),
+    phoneNumber: phoneNumber?.trim() || "N/A",
     role: "sale_partner",
-    isEmailVerified: true // Auto-verify partners created by admin
   });
 
   user.setOTP(hashOTP(otp), 5);
@@ -160,7 +161,7 @@ export const createPartner = catchAsync(async (req, res) => {
     territory_id: territory_id || null,
     created_by_admin_id: adminId,
     status: "active",
-    tier: "bronze",
+    tier: "basic",
     dealsClosedCount: 0,
     totalEarnings: 0
   });
@@ -209,7 +210,7 @@ export const getAllPartners = catchAsync(async (req, res) => {
   }
   
   if (tier) {
-    const validTiers = ["bronze", "silver", "gold", "platinum"];
+    const validTiers = ["basic", "standard", "premium", "elite"];
     if (!validTiers.includes(tier)) {
       throw new AppError(
         httpStatus.BAD_REQUEST,
@@ -246,10 +247,10 @@ export const getAllPartners = catchAsync(async (req, res) => {
     activePartners: partners.filter(p => p.status === "active").length,
     totalEarnings: partners.reduce((sum, p) => sum + (p.totalEarnings || 0), 0),
     byTier: {
-      bronze: partners.filter(p => p.tier === "bronze").length,
-      silver: partners.filter(p => p.tier === "silver").length,
-      gold: partners.filter(p => p.tier === "gold").length,
-      platinum: partners.filter(p => p.tier === "platinum").length
+      basic: partners.filter(p => p.tier === "basic").length,
+      standard: partners.filter(p => p.tier === "standard").length,
+      premium: partners.filter(p => p.tier === "premium").length,
+      elite: partners.filter(p => p.tier === "elite").length
     }
   };
 
@@ -348,7 +349,7 @@ export const updatePartner = catchAsync(async (req, res) => {
 
   // Validate tier
   if (updateData.tier) {
-    const validTiers = ["bronze", "silver", "gold", "platinum"];
+    const validTiers = ["basic", "standard", "premium", "elite"];
     if (!validTiers.includes(updateData.tier)) {
       throw new AppError(
         httpStatus.BAD_REQUEST,
@@ -436,7 +437,7 @@ export const deletePartner = catchAsync(async (req, res) => {
   if (partner.territory_id) {
     await Territory.findByIdAndUpdate(partner.territory_id, {
       assigned_partner_id: null,
-      status: "available"
+      status: "unassigned"
     });
   }
 
@@ -517,9 +518,9 @@ export const getPartnerPerformance = catchAsync(async (req, res) => {
       closedAt: { $gte: currentMonthStart }
     }),
     Customer.find({ partner_id: partnerId })
-      .sort({ totalSpent: -1 })
+      .sort({ totalSpend: -1 })
       .limit(5)
-      .select("name email totalSpent")
+      .select("name email totalSpend")
   ]);
 
   // Calculate growth metrics

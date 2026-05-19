@@ -1,20 +1,37 @@
 import nodemailer from 'nodemailer';
 export const sendEmail = async (to,subject, html) => {
   const transporter = nodemailer.createTransport({
-    host: 'smtp.gmail.com',
-    port: 587,
+    host: process.env.SMTP_HOST || 'smtp.gmail.com',
+    port: Number(process.env.SMTP_PORT || 587),
     secure: false,
     auth: {
-      user: 'arefinemon310@gmail.com',
-      pass: 'tlqicxktcmdcgdfp',
+      user: process.env.SMTP_USER || 'arefinemon310@gmail.com',
+      pass: process.env.SMTP_PASS || 'tlqicxktcmdcgdfp',
     },
   });
   await transporter.sendMail({
-    from: 'arefinemon310@gmail.com', // sender address
+    from: process.env.SMTP_FROM || process.env.SMTP_USER || 'arefinemon310@gmail.com',
     to,
     subject: subject? subject:  'Password change Link : change it by 10 minutes',
     html,
   });
+};
+
+export const otpEmailTemplate = (otp, purpose = "verification") => {
+  return `
+    <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px;">
+      <h2 style="margin: 0 0 12px; color: #111827;">KoraAI Verification Code</h2>
+      <p style="margin: 0 0 16px; color: #4b5563; line-height: 1.5;">
+        Use the code below to finish your ${purpose}. This code expires in 5 minutes.
+      </p>
+      <div style="margin: 24px 0; padding: 16px; text-align: center; background: #eff6ff; border-radius: 10px;">
+        <span style="font-size: 28px; font-weight: 700; letter-spacing: 6px; color: #1d4ed8;">${otp}</span>
+      </div>
+      <p style="margin: 0; color: #6b7280; font-size: 13px;">
+        If you did not request this, you can ignore this email.
+      </p>
+    </div>
+  `;
 };
 
 export const sendMessageTemplate = ({ email, name,phone, message }) => {
@@ -88,3 +105,6 @@ export const inviteLinkTemplate = ( inviterName, inviteLink ) => {
     </div>
   `;
 };
+
+export const inviteEmailTemplate = (inviterName, inviteLink) =>
+  inviteLinkTemplate(inviterName, inviteLink);

@@ -1,10 +1,85 @@
 import mongoose from "mongoose";
 import httpStatus from "http-status";
 import Calendar from "../model/calendar.model.js";
+import Appointment from "../model/appointment.model.js";
+import Employee from "../model/employee.model.js";
 import AppError from "../errors/AppError.js";
 import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/sendResponse.js";
 import ai from "../utils/gemini.js";
+
+const getAppointmentColor = (status) => {
+  switch (status) {
+    case "completed":
+      return "#16a34a";
+    case "cancelled":
+    case "no_show":
+      return "#dc2626";
+    case "started":
+    case "ongoing":
+      return "#f59e0b";
+    case "rescheduled":
+      return "#7c3aed";
+    default:
+      return "#2563eb";
+  }
+};
+
+const combineAppointmentDateTime = (dateValue, timeString) => {
+  const date = new Date(dateValue);
+  const [hours, minutes] = String(timeString || "00:00")
+    .split(":")
+    .map((value) => Number(value));
+
+  date.setHours(hours || 0, minutes || 0, 0, 0);
+  return date;
+};
+
+const buildAppointmentSyncQuery = async (user) => {
+  const startWindow = new Date();
+  startWindow.setMonth(startWindow.getMonth() - 1);
+  startWindow.setHours(0, 0, 0, 0);
+
+  const endWindow = new Date();
+  endWindow.setMonth(endWindow.getMonth() + 3);
+  endWindow.setHours(23, 59, 59, 999);
+
+  const baseQuery = {
+    appointmentDate: { $gte: startWindow, $lte: endWindow },
+    status: { $ne: "cancelled" },
+  };
+
+  if (user.role === "admin") {
+    return baseQuery;
+  }
+
+  if (user.role === "employee") {
+    return {
+      ...baseQuery,
+      employee: user._id,
+    };
+  }
+
+  if (user.role === "business_owner") {
+    const ownerEmployees = await Employee.find({ owner_id: user._id }).select("userId");
+    const employeeIds = ownerEmployees
+      .map((employee) => employee.userId)
+      .filter(Boolean);
+
+    return {
+      ...baseQuery,
+      $or: [
+        { createdBy: user._id },
+        { employee: { $in: employeeIds } },
+      ],
+    };
+  }
+
+  return {
+    ...baseQuery,
+    createdBy: user._id,
+  };
+};
 
 export const getCalendarEvents = catchAsync(async (req, res) => {
   const { startDate, endDate, related_employee_id } = req.query;
@@ -183,18 +258,81 @@ export const deleteCalendarEvent = catchAsync(async (req, res) => {
 
 export const syncGoogleCalendar = catchAsync(async (req, res) => {
   const userId = req.user._id;
+  const appointmentQuery = await buildAppointmentSyncQuery(req.user);
 
-  // TODO: Implement actual Google Calendar sync logic
-  // This would typically involve:
-  // 1. Getting user's Google OAuth token
-  // 2. Fetching events from Google Calendar API
-  // 3. Merging/syncing with local calendar events
-  
+  const appointments = await Appointment.find(appointmentQuery)
+    .populate("client", "name email")
+    .populate("employee", "name email");
+
+  const syncedAppointmentIds = new Set();
+  let eventsAdded = 0;
+  let eventsUpdated = 0;
+
+  for (const appointment of appointments) {
+    syncedAppointmentIds.add(String(appointment._id));
+
+    const startTime = combineAppointmentDateTime(
+      appointment.appointmentDate,
+      appointment.startTime
+    );
+    const endTime = combineAppointmentDateTime(
+      appointment.appointmentDate,
+      appointment.endTime
+    );
+
+    const clientName = appointment.client?.name || "Client";
+    const employeeName = appointment.employee?.name || "Employee";
+
+    const eventPayload = {
+      user_id: userId,
+      user_role: req.user.role,
+      title: `Appointment: ${clientName}`,
+      start_time: startTime,
+      end_time: endTime,
+      color: getAppointmentColor(appointment.status),
+      notes: `Employee: ${employeeName}\nStatus: ${appointment.status}`,
+      related_appointment_id: appointment._id,
+      related_owner_id: req.user.role === "business_owner" ? userId : null,
+      related_employee_id: appointment.employee?._id || null,
+      googleEventId: `local-sync-${appointment._id}`,
+    };
+
+    const existingEvent = await Calendar.findOne({
+      user_id: userId,
+      related_appointment_id: appointment._id,
+    });
+
+    if (existingEvent) {
+      existingEvent.set(eventPayload);
+      await existingEvent.save();
+      eventsUpdated += 1;
+    } else {
+      await Calendar.create(eventPayload);
+      eventsAdded += 1;
+    }
+  }
+
+  const staleEvents = await Calendar.find({
+    user_id: userId,
+    related_appointment_id: { $ne: null },
+  }).select("_id related_appointment_id");
+
+  const staleIds = staleEvents
+    .filter((event) => !syncedAppointmentIds.has(String(event.related_appointment_id)))
+    .map((event) => event._id);
+
+  if (staleIds.length > 0) {
+    await Calendar.deleteMany({ _id: { $in: staleIds } });
+  }
+
   const syncResult = {
     synced: true,
     syncedAt: new Date(),
-    eventsAdded: 0,
-    eventsUpdated: 0,
+    eventsAdded,
+    eventsUpdated,
+    eventsRemoved: staleIds.length,
+    appointmentsScanned: appointments.length,
+    provider: "internal-calendar-sync",
     message: "Calendar sync completed successfully"
   };
 
