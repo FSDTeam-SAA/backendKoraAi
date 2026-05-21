@@ -207,7 +207,9 @@ export const deleteCustomer = catchAsync(async (req, res) => {
   }
 
   // Check if customer has appointments
-  const appointmentsCount = await Appointment.countDocuments({ client: id });
+  const appointmentsCount = await Appointment.countDocuments({
+    $or: [{ client: id }, { customer: id }],
+  });
   if (appointmentsCount > 0) {
     throw new AppError(
       httpStatus.BAD_REQUEST,
@@ -248,8 +250,11 @@ export const getCustomerHistory = catchAsync(async (req, res) => {
 
   // Fetch appointments and invoices in parallel
   const [appointments, invoices] = await Promise.all([
-    Appointment.find({ client: id })
+    Appointment.find({
+      $or: [{ client: id }, { customer: id }],
+    })
       .populate("employee", "name email profileImage")
+      .populate("customer", "name email phone")
       .sort({ appointmentDate: -1, startTime: -1 })
       .limit(10),
     Accounting.find({ customer_id: id })

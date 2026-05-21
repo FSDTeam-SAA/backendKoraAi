@@ -36,6 +36,7 @@ import activityRoute       from "../route/activity.route.js";
 // import websiteRoute        from "../route/website.route.js";
 import koraGoRoute         from "../route/koraGo.route.js";
 import koraAssistantRoute  from "../route/koraAssistant.route.js";
+import serviceRoute        from "../route/service.route.js";
 
 
 
@@ -77,5 +78,6 @@ router.use("/activity",        activityRoute);
 // router.use("/website",         websiteRoute);
 router.use("/kora-go",         koraGoRoute);
 router.use("/kora-assistant",  koraAssistantRoute);
+router.use("/services",        serviceRoute);
 
 export default router;

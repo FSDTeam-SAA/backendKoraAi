@@ -44,7 +44,7 @@ export const createEmployee = catchAsync(async (req, res) => {
   }
 
   
-  const existingUser = await User.isUserExistsByEmail(email);
+  const existingUser = await User.findByEmail(email);
   if (existingUser) {
     throw new AppError(httpStatus.CONFLICT, "Email already registered");
   }

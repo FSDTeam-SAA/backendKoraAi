@@ -24,6 +24,9 @@ const server = createServer(app);
 
 const allowedOrigins = [
   "http://localhost:3000", // 👈 এটা add করো
+  "http://localhost:3001", // 👈 এটা add করো
+  "http://localhost:3002", // 👈 এটা add করো
+  "http://localhost:3003", // 👈 এটা add করো
   "https://admin-dashboard-kora-ai.vercel.app", // 👈 এটা add করো
   "https://sale-partner-dashboard-kora-ai.vercel.app", // 👈 এটা add করো
   "https://business-owner-dashboard-kora-ai.vercel.app", // 👈 এটা add করো

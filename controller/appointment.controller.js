@@ -1,6 +1,8 @@
 import mongoose from "mongoose";
 import httpStatus from "http-status";
 import Appointment from "../model/appointment.model.js";
+import Customer from "../model/customer.model.js";
+import Employee from "../model/employee.model.js";
 import User from "../model/user.model.js";
 import catchAsync from "../utils/catchAsync.js";
 import AppError from "../errors/AppError.js";
@@ -133,6 +135,74 @@ const hasTimeOverlap = ({
 
 const buildAppointmentSlotLabel = (appointment) => {
   return `${formatLocalDate(new Date(appointment.appointmentDate))} at ${appointment.startTime}`;
+};
+
+const getAppointmentGuestName = (appointment, fallback = "Customer") =>
+  appointment?.customer?.name || appointment?.client?.name || fallback;
+
+const populateAppointmentRelations = (query) =>
+  query
+    .populate("client", "name email phoneNumber profileImage")
+    .populate("customer", "name email phone")
+    .populate("employee", "name email phoneNumber profileImage");
+
+const getOwnerEmployeeIds = async (ownerId) => {
+  const employees = await Employee.find({ owner_id: ownerId }).select("userId");
+  return employees.map((item) => item.userId).filter(Boolean);
+};
+
+const validateOwnerCustomer = async (customerId, ownerId) => {
+  if (!isValidObjectId(customerId)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid customer id");
+  }
+
+  const customer = await Customer.findOne({ _id: customerId, owner_id: ownerId });
+
+  if (!customer) {
+    throw new AppError(httpStatus.NOT_FOUND, "Customer not found");
+  }
+
+  return customer;
+};
+
+const validateCustomerForRole = async (customerId, user) => {
+  if (!isValidObjectId(customerId)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid customer id");
+  }
+
+  const filter = { _id: customerId };
+
+  if (user.role === "business_owner") {
+    filter.owner_id = user._id;
+  } else if (user.role === "sale_partner") {
+    filter.partner_id = user._id;
+  }
+
+  const customer = await Customer.findOne(filter);
+
+  if (!customer) {
+    throw new AppError(httpStatus.NOT_FOUND, "Customer not found");
+  }
+
+  return customer;
+};
+
+const validateOwnerEmployee = async (employeeId, ownerId) => {
+  await validateEmployeeUser(employeeId);
+
+  const employeeRecord = await Employee.findOne({
+    owner_id: ownerId,
+    userId: employeeId,
+  });
+
+  if (!employeeRecord) {
+    throw new AppError(
+      httpStatus.FORBIDDEN,
+      "This employee does not belong to your team"
+    );
+  }
+
+  return employeeRecord;
 };
 
 const throwDuplicateSlotError = (error) => {
@@ -298,15 +368,18 @@ export const getAvailableSlots = catchAsync(async (req, res) => {
 // USER: CREATE APPOINTMENT
 // =========================
 export const createAppointment = catchAsync(async (req, res) => {
-  if (req.user.role !== "user") {
-    throw new AppError(
-      httpStatus.FORBIDDEN,
-      "Only user can create appointment"
-    );
-  }
-
-  const { employee, appointmentDate, startTime, endTime, bookingNotes } =
-    req.body;
+  const {
+    customer,
+    employee,
+    appointmentDate,
+    startTime,
+    endTime,
+    bookingNotes,
+    title,
+    service,
+    location,
+    color,
+  } = req.body;
 
   if (!employee || !appointmentDate || !startTime || !endTime) {
     throw new AppError(
@@ -314,8 +387,6 @@ export const createAppointment = catchAsync(async (req, res) => {
       "employee, appointmentDate, startTime and endTime are required"
     );
   }
-
-  await validateEmployeeUser(employee);
 
   const appointmentDateObj = normalizeDateOnly(appointmentDate);
   const normalizedStartTime = normalizeTimeString(startTime);
@@ -331,6 +402,34 @@ export const createAppointment = catchAsync(async (req, res) => {
     );
   }
 
+  let customerRecord = null;
+  const role = req.user.role;
+  const staffRoles = ["admin", "sale_partner", "business_owner"];
+
+  if (staffRoles.includes(role)) {
+    if (!customer) {
+      throw new AppError(
+        httpStatus.BAD_REQUEST,
+        "customer is required to create an appointment"
+      );
+    }
+
+    customerRecord = await validateCustomerForRole(customer, req.user);
+
+    if (role === "business_owner") {
+      await validateOwnerEmployee(employee, req.user._id);
+    } else {
+      await validateEmployeeUser(employee);
+    }
+  } else if (role === "user") {
+    await validateEmployeeUser(employee);
+  } else {
+    throw new AppError(
+      httpStatus.FORBIDDEN,
+      "You are not allowed to create an appointment"
+    );
+  }
+
   await checkSlotConflict({
     employee,
     appointmentDate: appointmentDateObj,
@@ -340,28 +439,31 @@ export const createAppointment = catchAsync(async (req, res) => {
 
   try {
     const appointment = await Appointment.create({
-      client: req.user._id,
+      client: req.user.role === "user" ? req.user._id : null,
+      customer: customerRecord?._id || null,
       employee,
       createdBy: req.user._id,
       appointmentDate: appointmentDateObj,
       startTime: normalizedStartTime,
       endTime: normalizedEndTime,
       bookingNotes: bookingNotes?.trim() || "",
-      status: "upcoming", // Status should be "upcoming" when the appointment is created
-      // Fields like startedAt, ongoingAt, etc., should remain null until the status is updated.
+      title: title?.trim() || "",
+      service: service?.trim() || "",
+      location: location?.trim() || "",
+      color: color?.trim() || "#2563eb",
+      status: "upcoming",
     });
 
-    const result = await Appointment.findById(appointment._id)
-      .populate("client", "name email phoneNumber")
-      .populate("employee", "name email phoneNumber");
+    const result = await populateAppointmentRelations(
+      Appointment.findById(appointment._id)
+    );
 
-    // Send notifications only when appointment is created
     await createNotifications({
       recipient: employee,
       sender: req.user._id,
       type: "appointment",
       title: "New appointment booked",
-      body: `${req.user.name} booked ${buildAppointmentSlotLabel(result)}`,
+      body: `${req.user.name} booked ${getAppointmentGuestName(result, "a customer")} for ${buildAppointmentSlotLabel(result)}`,
       link: `/appointment/${result._id}`,
       reference: result._id,
       referenceModel: "Appointment",
@@ -388,7 +490,7 @@ export const createAppointment = catchAsync(async (req, res) => {
 // USER + EMPLOYEE: GET APPOINTMENTS
 // =========================
 export const getAppointments = catchAsync(async (req, res) => {
-  const { status = "all", date, limit } = req.query;
+  const { status = "all", date, startDate, endDate, limit } = req.query;
 
   const query = {};
 
@@ -396,13 +498,34 @@ export const getAppointments = catchAsync(async (req, res) => {
     query.client = req.user._id;
   } else if (req.user.role === "employee") {
     query.employee = req.user._id;
+  } else if (req.user.role === "business_owner") {
+    const ownerEmployeeIds = await getOwnerEmployeeIds(req.user._id);
+    query.$or = [
+      { createdBy: req.user._id },
+      { employee: { $in: ownerEmployeeIds } },
+    ];
+  } else if (req.user.role === "sale_partner") {
+    const partnerCustomerIds = (
+      await Customer.find({ partner_id: req.user._id }).select("_id")
+    ).map((item) => item._id);
+
+    query.$or = [
+      { createdBy: req.user._id },
+      { customer: { $in: partnerCustomerIds } },
+    ];
   }
+  // admin: no role filter — sees all appointments
 
   if (status !== "all") {
     query.status = status;
   }
 
-  if (date) {
+  if (startDate && endDate) {
+    query.appointmentDate = {
+      $gte: new Date(startDate),
+      $lte: new Date(endDate),
+    };
+  } else if (date) {
     const { start, end } = getDayRange(date);
 
     query.appointmentDate = {
@@ -426,15 +549,7 @@ export const getAppointments = catchAsync(async (req, res) => {
     startTime: 1,
   });
 
-  if (req.user.role === "user") {
-    appointmentsQuery = appointmentsQuery.populate("employee", "name email phoneNumber profileImage");
-  } else if (req.user.role === "employee") {
-    appointmentsQuery = appointmentsQuery.populate("client", "name email phoneNumber profileImage");
-  } else {
-    appointmentsQuery = appointmentsQuery
-      .populate("client", "name email phoneNumber profileImage")
-      .populate("employee", "name email phoneNumber profileImage");
-  }
+  appointmentsQuery = populateAppointmentRelations(appointmentsQuery);
 
   if (limit) {
     appointmentsQuery = appointmentsQuery.limit(Number(limit));
@@ -460,9 +575,9 @@ export const getSingleAppointment = catchAsync(async (req, res) => {
     throw new AppError(httpStatus.BAD_REQUEST, "Invalid appointment id");
   }
 
-  const appointment = await Appointment.findById(id)
-    .populate("client", "name email phoneNumber profileImage")
-    .populate("employee", "name email phoneNumber profileImage")
+  const appointment = await populateAppointmentRelations(
+    Appointment.findById(id)
+  )
     .populate("createdBy", "name email role")
     .populate("cancelledBy", "name email role");
 
@@ -471,11 +586,14 @@ export const getSingleAppointment = catchAsync(async (req, res) => {
   }
 
   const isClient =
-    appointment.client._id.toString() === req.user._id.toString();
+    appointment.client?._id?.toString() === req.user._id.toString();
   const isEmployee =
-    appointment.employee._id.toString() === req.user._id.toString();
+    appointment.employee?._id?.toString() === req.user._id.toString();
+  const isCreator =
+    appointment.createdBy?._id?.toString() === req.user._id.toString();
+  const isAdmin = req.user.role === "admin";
 
-  if (!isClient && !isEmployee) {
+  if (!isClient && !isEmployee && !isCreator && !isAdmin) {
     throw new AppError(
       httpStatus.FORBIDDEN,
       "You are not authorized to view this appointment"
@@ -502,6 +620,11 @@ export const updateAppointment = catchAsync(async (req, res) => {
     status,
     internalNotes,
     aiSummary,
+    title,
+    service,
+    location,
+    color,
+    bookingNotes,
   } = req.body;
 
   if (!isValidObjectId(id)) {
@@ -514,20 +637,23 @@ export const updateAppointment = catchAsync(async (req, res) => {
     throw new AppError(httpStatus.NOT_FOUND, "Appointment not found");
   }
 
-  const isClient = appointment.client.toString() === req.user._id.toString();
+  const isClient =
+    appointment.client?.toString() === req.user._id.toString();
   const isEmployee = appointment.employee.toString() === req.user._id.toString();
+  const isCreator =
+    appointment.createdBy?.toString() === req.user._id.toString();
   const previousStatus = appointment.status;
   const isRescheduleRequest = Boolean(appointmentDate || startTime || endTime);
+  const canManageSchedule = isClient || isCreator;
 
-  if (!isClient && !isEmployee) {
+  if (!canManageSchedule && !isEmployee) {
     throw new AppError(
       httpStatus.FORBIDDEN,
       "You are not authorized to update this appointment"
     );
   }
 
-  // USER ACTIONS
-  if (isClient) {
+  if (canManageSchedule) {
     if (appointmentDate || startTime || endTime) {
       if (!appointmentDate || !startTime || !endTime) {
         throw new AppError(
@@ -606,16 +732,22 @@ export const updateAppointment = catchAsync(async (req, res) => {
     ) {
       throw new AppError(
         httpStatus.FORBIDDEN,
-        "User cannot perform this status update"
+        "Only employees can perform this status update"
       );
     }
 
     if (typeof internalNotes === "string" || typeof aiSummary === "string") {
       throw new AppError(
         httpStatus.FORBIDDEN,
-        "User cannot update internal notes or AI summary"
+        "Only employees can update internal notes or AI summary"
       );
     }
+
+    if (typeof title === "string") appointment.title = title.trim();
+    if (typeof service === "string") appointment.service = service.trim();
+    if (typeof location === "string") appointment.location = location.trim();
+    if (typeof color === "string" && color.trim()) appointment.color = color.trim();
+    if (typeof bookingNotes === "string") appointment.bookingNotes = bookingNotes.trim();
   }
 
   // EMPLOYEE ACTIONS
@@ -759,11 +891,11 @@ export const updateAppointment = catchAsync(async (req, res) => {
     throwDuplicateSlotError(error);
   }
 
-  const result = await Appointment.findById(appointment._id)
-    .populate("client", "name email phoneNumber profileImage")
-    .populate("employee", "name email phoneNumber profileImage");
+  const result = await populateAppointmentRelations(
+    Appointment.findById(appointment._id)
+  );
 
-  if (isClient) {
+  if (canManageSchedule) {
     if (result.status === "cancelled") {
       await createNotifications({
         recipient: result.employee._id,
@@ -798,7 +930,7 @@ export const updateAppointment = catchAsync(async (req, res) => {
     }
   }
 
-  if (isEmployee && previousStatus !== result.status) {
+  if (isEmployee && previousStatus !== result.status && result.client?._id) {
     await createNotifications({
       recipient: result.client._id,
       sender: req.user._id,
@@ -928,7 +1060,7 @@ export const getDailyBriefing = catchAsync(async (req, res) => {
   let description = "You have no appointments scheduled for today.";
 
   if (firstAppointment) {
-    const clientName = firstAppointment.client?.name || "your client";
+    const clientName = getAppointmentGuestName(firstAppointment, "your client");
     description = `Your first appointment starts at ${firstAppointment.startTime} with ${clientName}. Traffic is light today, so you're on schedule.`;
   }
 
@@ -1038,6 +1170,8 @@ export const getAllEmployees = catchAsync(async (req, res) => {
       return {
         _id: emp._id,
         name: emp.name,
+        email: emp.email,
+        profileImage: emp.profileImage,
         availableSlots: employeeSlots,
       };
     })

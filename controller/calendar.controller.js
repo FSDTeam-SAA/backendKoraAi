@@ -262,6 +262,7 @@ export const syncGoogleCalendar = catchAsync(async (req, res) => {
 
   const appointments = await Appointment.find(appointmentQuery)
     .populate("client", "name email")
+    .populate("customer", "name email phone")
     .populate("employee", "name email");
 
   const syncedAppointmentIds = new Set();
@@ -280,17 +281,24 @@ export const syncGoogleCalendar = catchAsync(async (req, res) => {
       appointment.endTime
     );
 
-    const clientName = appointment.client?.name || "Client";
+    const clientName = appointment.customer?.name || appointment.client?.name || "Client";
     const employeeName = appointment.employee?.name || "Employee";
+    const noteLines = [
+      appointment.service ? `Service: ${appointment.service}` : null,
+      appointment.location ? `Location: ${appointment.location}` : null,
+      `Employee: ${employeeName}`,
+      `Status: ${appointment.status}`,
+      appointment.bookingNotes || null,
+    ].filter(Boolean);
 
     const eventPayload = {
       user_id: userId,
       user_role: req.user.role,
-      title: `Appointment: ${clientName}`,
+      title: appointment.title?.trim() || `Appointment: ${clientName}`,
       start_time: startTime,
       end_time: endTime,
-      color: getAppointmentColor(appointment.status),
-      notes: `Employee: ${employeeName}\nStatus: ${appointment.status}`,
+      color: appointment.color || getAppointmentColor(appointment.status),
+      notes: noteLines.join("\n"),
       related_appointment_id: appointment._id,
       related_owner_id: req.user.role === "business_owner" ? userId : null,
       related_employee_id: appointment.employee?._id || null,

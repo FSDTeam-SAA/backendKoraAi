@@ -5,7 +5,14 @@ const appointmentSchema = new Schema(
     client: {
       type: Schema.Types.ObjectId,
       ref: "User",
-      required: [true, "Client is required"],
+      default: null,
+      index: true,
+    },
+
+    customer: {
+      type: Schema.Types.ObjectId,
+      ref: "Customer",
+      default: null,
       index: true,
     },
 
@@ -58,6 +65,30 @@ const appointmentSchema = new Schema(
     bookingNotes: {
       type: String,
       default: "",
+      trim: true,
+    },
+
+    title: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
+    service: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
+    location: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
+    color: {
+      type: String,
+      default: "#2563eb",
       trim: true,
     },
 
