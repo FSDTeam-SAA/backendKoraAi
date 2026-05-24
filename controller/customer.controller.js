@@ -341,6 +341,55 @@ export const searchCustomers = catchAsync(async (req, res) => {
   });
 });
 
+export const getCustomerStats = catchAsync(async (req, res) => {
+  const userId = req.user._id;
+  const userRole = req.user.role;
+
+  const baseFilter = {};
+  if (userRole === "business_owner") baseFilter.owner_id = userId;
+  if (userRole === "sale_partner") baseFilter.partner_id = userId;
+
+  const thirtyDaysAgo = new Date();
+  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+
+  const [
+    totalCustomers,
+    activeCustomers,
+    newCustomers,
+    revenueAgg,
+  ] = await Promise.all([
+    Customer.countDocuments(baseFilter),
+    Customer.countDocuments({ ...baseFilter, status: "active" }),
+    Customer.countDocuments({ ...baseFilter, createdAt: { $gte: thirtyDaysAgo } }),
+    Customer.aggregate([
+      { $match: baseFilter },
+      {
+        $group: {
+          _id: null,
+          totalRevenue: { $sum: { $ifNull: ["$totalSpend", 0] } },
+          count: { $sum: 1 },
+        },
+      },
+    ]),
+  ]);
+
+  const totalRevenue = revenueAgg?.[0]?.totalRevenue || 0;
+  const avgRevenuePerCustomer = totalCustomers > 0 ? totalRevenue / totalCustomers : 0;
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Customer stats fetched successfully",
+    data: {
+      totalCustomers,
+      activeCustomers,
+      newCustomers,
+      avgRevenuePerCustomer,
+      totalRevenue,
+    },
+  });
+});
+
 export const importCustomers = catchAsync(async (req, res) => {
   const { customers } = req.body;
   const userId = req.user._id;

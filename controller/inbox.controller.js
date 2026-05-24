@@ -1,9 +1,53 @@
 import mongoose from "mongoose";
 import httpStatus from "http-status";
 import Inbox from "../model/inbox.model.js";
+import User from "../model/user.model.js";
+import SalePartner from "../model/salePartner.model.js";
 import AppError from "../errors/AppError.js";
 import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/sendResponse.js";
+import { getIO } from "../utils/socket.js";
+
+// Emit safely — never crash a request if io isn't ready.
+const safeEmit = (room, event, payload) => {
+  try {
+    getIO().to(room).emit(event, payload);
+  } catch (error) {
+    console.warn(`Socket emit failed (${event} -> ${room}):`, error.message);
+  }
+};
+
+// Who is this user allowed to start a conversation with?
+const allowedPeerFilter = async (currentUser) => {
+  const role = currentUser.role;
+  const id = currentUser._id;
+
+  if (role === "admin") {
+    return { role: "sale_partner", _id: { $ne: id } };
+  }
+  if (role === "sale_partner") {
+    // Other sale_partners, plus admins (so partners can DM admin if needed).
+    return {
+      _id: { $ne: id },
+      role: { $in: ["sale_partner", "admin"] },
+    };
+  }
+  if (role === "business_owner") {
+    // Owner can chat with their own employees.
+    return {
+      role: "employee",
+      $or: [{ businessOwnerId: id }, { addedBy: id }],
+    };
+  }
+  if (role === "employee") {
+    // Employee can chat with their owner.
+    const employee = await User.findById(id).select("businessOwnerId addedBy");
+    const ownerId = employee?.businessOwnerId || employee?.addedBy;
+    if (!ownerId) return { _id: { $exists: false } }; // no allowed peer
+    return { _id: ownerId };
+  }
+  return { _id: { $exists: false } };
+};
 
 export const getConversations = catchAsync(async (req, res) => {
   const userId = req.user._id;
@@ -168,9 +212,21 @@ export const sendMessage = catchAsync(async (req, res) => {
     sender: {
       _id: userId,
       name: req.user.name,
-      profileImage: req.user.profileImage
-    }
+      profileImage: req.user.profileImage,
+    },
   };
+
+  // Real-time broadcast to every participant's user-room.
+  const payload = {
+    conversationId: conversation._id,
+    message: populatedMessage,
+    lastMessage: conversation.lastMessage,
+    lastMessageAt: conversation.lastMessageAt,
+  };
+  conversation.participants.forEach((participantId) => {
+    safeEmit(`user:${participantId}`, "inbox:new-message", payload);
+  });
+  safeEmit(`chat:${conversation._id}`, "inbox:new-message", payload);
 
   // Send response
   sendResponse(res, {
@@ -179,8 +235,48 @@ export const sendMessage = catchAsync(async (req, res) => {
     message: "Message sent successfully",
     data: {
       message: populatedMessage,
-      conversationId: conversation._id
+      conversationId: conversation._id,
+    },
+  });
+});
+
+// List users the current user is allowed to chat with (role-filtered).
+export const getAvailableRecipients = catchAsync(async (req, res) => {
+  const filter = await allowedPeerFilter(req.user);
+  const { q } = req.query;
+  if (q) {
+    const term = String(q).trim();
+    if (term) {
+      filter.$or = (filter.$or || []).concat([
+        { name: { $regex: term, $options: "i" } },
+        { email: { $regex: term, $options: "i" } },
+      ]);
     }
+  }
+
+  const users = await User.find(filter)
+    .select("name email role profileImage")
+    .sort({ name: 1 })
+    .limit(50);
+
+  // For sale_partners we surface businessName too for nicer display.
+  let enriched = users;
+  if (req.user.role === "admin" || req.user.role === "sale_partner") {
+    const partnerProfiles = await SalePartner.find({
+      userId: { $in: users.map((u) => u._id) },
+    }).select("userId businessName tier");
+    const map = new Map(partnerProfiles.map((p) => [String(p.userId), p]));
+    enriched = users.map((u) => ({
+      ...u.toObject(),
+      partner: map.get(String(u._id)) || null,
+    }));
+  }
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Available recipients fetched",
+    data: enriched,
   });
 });
 
@@ -240,6 +336,13 @@ export const createGroupConversation = catchAsync(async (req, res) => {
   // Populate participants info
   const populatedConversation = await Inbox.findById(conversation._id)
     .populate("participants", "name email profileImage role");
+
+  // Tell every participant a new conversation exists.
+  populatedConversation.participants.forEach((participant) => {
+    safeEmit(`user:${participant._id}`, "inbox:new-conversation", {
+      conversation: populatedConversation,
+    });
+  });
 
   // Send response
   sendResponse(res, {
@@ -350,6 +453,15 @@ export const markAsRead = catchAsync(async (req, res) => {
 
   if (updatedCount > 0) {
     await conversation.save();
+    // Notify the other participants so their unread badges update.
+    conversation.participants.forEach((participantId) => {
+      if (String(participantId) === String(userId)) return;
+      safeEmit(`user:${participantId}`, "inbox:read", {
+        conversationId: id,
+        readerId: userId,
+        readAt: new Date(),
+      });
+    });
   }
 
   // Send response
