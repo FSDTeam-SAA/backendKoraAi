@@ -7,6 +7,7 @@ import Lead from "../model/lead.model.js";
 import Deal from "../model/deal.model.js";
 import Activity from "../model/activity.model.js";
 import Approval from "../model/approval.model.js";
+import PlatformSetting from "../model/platformSetting.model.js";
 import AppError from "../errors/AppError.js";
 import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/sendResponse.js";
@@ -298,20 +299,63 @@ export const getSystemActivity = catchAsync(async (req, res) => {
   });
 });
 
+const getOrCreateSettings = async () => {
+  let settings = await PlatformSetting.findOne({ key: "global" });
+  if (!settings) settings = await PlatformSetting.create({ key: "global" });
+  return settings;
+};
+
 export const getPlatformSettings = catchAsync(async (req, res) => {
-  // Platform settings data
-  const platformSettings = {
-    platformName: "KoraAI",
-    defaultLanguage: "English",
-    timezone: "GMT+1",
-    maintenanceMode: false
-  };
-  
-  // Send response
+  const settings = await getOrCreateSettings();
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
     message: "Platform settings fetched successfully",
-    data: platformSettings
+    data: settings,
+  });
+});
+
+export const updatePlatformSettings = catchAsync(async (req, res) => {
+  const settings = await getOrCreateSettings();
+  const updates = req.body || {};
+
+  // Whitelist editable fields — never let arbitrary keys overwrite document.
+  const editable = [
+    "platformName",
+    "defaultLanguage",
+    "timezone",
+    "primaryColor",
+    "maintenanceMode",
+    "showAnnouncements",
+    "platformLogo",
+    "email",
+    "partner",
+    "customer",
+    "sales",
+    "territory",
+    "workflows",
+    "support",
+    "security",
+    "integrations",
+  ];
+
+  editable.forEach((field) => {
+    if (updates[field] === undefined) return;
+    if (typeof settings[field] === "object" && settings[field] !== null && !Array.isArray(settings[field])) {
+      // shallow merge for nested groups
+      settings[field] = { ...settings[field].toObject?.() || settings[field], ...updates[field] };
+    } else {
+      settings[field] = updates[field];
+    }
+  });
+
+  settings.lastUpdatedBy = req.user?._id || null;
+  await settings.save();
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Platform settings updated successfully",
+    data: settings,
   });
 });
