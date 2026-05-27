@@ -178,8 +178,10 @@ export const login = catchAsync(async (req, res) => {
     message: "Login successful",
     data: {
       _id: user._id,
+      name: user.name,
       email: user.email,
       role: user.role,
+      profileImage: user.profileImage || { public_id: "", url: "" },
       accessToken,
       refreshToken,
     },
@@ -338,6 +340,11 @@ export const addEmployeebyBusinessOwner = catchAsync(async (req, res) => {
     password,
     phoneNumber,
     role: "employee",
+    addedBy: businessOwner._id,
+    businessOwnerId: businessOwner._id,
+    verificationInfo: {
+      verified: true,
+    },
   });
 
   const otp = generateOTP();

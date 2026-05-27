@@ -7,6 +7,7 @@ import AppError from "../errors/AppError.js";
 import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/sendResponse.js";
 import { getIO } from "../utils/socket.js";
+import { uploadOnCloudinary } from "../utils/commonMethod.js";
 
 // Emit safely — never crash a request if io isn't ready.
 const safeEmit = (room, event, payload) => {
@@ -17,37 +18,72 @@ const safeEmit = (room, event, payload) => {
   }
 };
 
+const normalizeRole = (role) => String(role || "").trim();
+
 // Who is this user allowed to start a conversation with?
 const allowedPeerFilter = async (currentUser) => {
-  const role = currentUser.role;
+  const role = normalizeRole(currentUser.role);
   const id = currentUser._id;
 
   if (role === "admin") {
     return { role: "sale_partner", _id: { $ne: id } };
   }
   if (role === "sale_partner") {
-    // Other sale_partners, plus admins (so partners can DM admin if needed).
     return {
       _id: { $ne: id },
-      role: { $in: ["sale_partner", "admin"] },
+      role: { $in: ["admin", "business_owner"] },
     };
   }
   if (role === "business_owner") {
-    // Owner can chat with their own employees.
+    const businessOwner = await User.findById(id).select("addedBy");
+    const creatorPartnerId = businessOwner?.addedBy || null;
+
+    const peerFilters = [
+      {
+        role: "employee",
+        $or: [{ businessOwnerId: id }, { addedBy: id }],
+      },
+    ];
+
+    if (creatorPartnerId) {
+      peerFilters.push({
+        _id: creatorPartnerId,
+        role: "sale_partner",
+      });
+    }
+
     return {
-      role: "employee",
-      $or: [{ businessOwnerId: id }, { addedBy: id }],
+      _id: { $ne: id },
+      $or: peerFilters,
     };
   }
   if (role === "employee") {
-    // Employee can chat with their owner.
     const employee = await User.findById(id).select("businessOwnerId addedBy");
     const ownerId = employee?.businessOwnerId || employee?.addedBy;
-    if (!ownerId) return { _id: { $exists: false } }; // no allowed peer
+    if (!ownerId) return { _id: { $exists: false } };
     return { _id: ownerId };
   }
   return { _id: { $exists: false } };
 };
+
+const ensureMessagingPermission = async (sender, recipientId) => {
+  const filter = await allowedPeerFilter(sender);
+  const recipient = await User.findOne({
+    ...filter,
+    _id: recipientId,
+  }).select("_id name email role profileImage");
+
+  if (!recipient) {
+    throw new AppError(
+      httpStatus.FORBIDDEN,
+      "You are not allowed to chat with this user"
+    );
+  }
+
+  return recipient;
+};
+
+const inboxParticipantProjection = "name email phoneNumber profileImage role createdAt";
 
 export const getConversations = catchAsync(async (req, res) => {
   const userId = req.user._id;
@@ -59,7 +95,7 @@ export const getConversations = catchAsync(async (req, res) => {
 
   // Fetch all conversations where user is a participant
   const conversations = await Inbox.find({ participants: userId })
-    .populate("participants", "name email profileImage role")
+    .populate("participants", inboxParticipantProjection)
     .sort({ lastMessageAt: -1 });
 
   // Calculate unread counts for each conversation
@@ -105,7 +141,7 @@ export const getConversationById = catchAsync(async (req, res) => {
   const conversation = await Inbox.findOne({
     _id: id,
     participants: userId
-  }).populate("participants", "name email profileImage role");
+  }).populate("participants", inboxParticipantProjection);
 
   // Check if conversation exists
   if (!conversation) {
@@ -146,12 +182,13 @@ export const getConversationById = catchAsync(async (req, res) => {
 export const sendMessage = catchAsync(async (req, res) => {
   const { recipientId, content } = req.body;
   const userId = req.user._id;
+  const uploadedFile = req.file;
 
   // Validate required fields
-  if (!recipientId || !content) {
+  if (!recipientId || (!content && !uploadedFile)) {
     throw new AppError(
       httpStatus.BAD_REQUEST,
-      "Required fields: recipientId and content must be provided"
+      "recipientId with message content or a file is required"
     );
   }
 
@@ -166,13 +203,31 @@ export const sendMessage = catchAsync(async (req, res) => {
   }
 
   // Validate content
-  const trimmedContent = content.trim();
-  if (trimmedContent.length === 0) {
-    throw new AppError(httpStatus.BAD_REQUEST, "Message content cannot be empty");
+  const trimmedContent = String(content || "").trim();
+  if (!trimmedContent && !uploadedFile) {
+    throw new AppError(
+      httpStatus.BAD_REQUEST,
+      "Message content cannot be empty"
+    );
   }
 
   if (trimmedContent.length > 5000) {
     throw new AppError(httpStatus.BAD_REQUEST, "Message cannot exceed 5000 characters");
+  }
+
+  const recipient = await ensureMessagingPermission(req.user, recipientId);
+
+  let uploadedFileUrl = "";
+  let uploadedFileName = "";
+  let uploadedFileType = "";
+
+  if (uploadedFile) {
+    const cloudinaryFile = await uploadOnCloudinary(uploadedFile.buffer, {
+      resource_type: "auto",
+    });
+    uploadedFileUrl = cloudinaryFile?.secure_url || "";
+    uploadedFileName = uploadedFile.originalname || "";
+    uploadedFileType = uploadedFile.mimetype || "";
   }
 
   // Find existing conversation or create new one
@@ -194,12 +249,18 @@ export const sendMessage = catchAsync(async (req, res) => {
   const newMessage = {
     sender_id: userId,
     content: trimmedContent,
+    fileUrl: uploadedFileUrl,
+    fileName: uploadedFileName,
+    fileType: uploadedFileType,
     isRead: false,
     sentAt: new Date()
   };
 
+  const lastMessageText =
+    trimmedContent || uploadedFileName || "Shared an attachment";
+
   conversation.messages.push(newMessage);
-  conversation.lastMessage = trimmedContent;
+  conversation.lastMessage = lastMessageText;
   conversation.lastMessageAt = new Date();
   await conversation.save();
 
@@ -220,7 +281,7 @@ export const sendMessage = catchAsync(async (req, res) => {
   const payload = {
     conversationId: conversation._id,
     message: populatedMessage,
-    lastMessage: conversation.lastMessage,
+    lastMessage: lastMessageText,
     lastMessageAt: conversation.lastMessageAt,
   };
   conversation.participants.forEach((participantId) => {
@@ -236,6 +297,7 @@ export const sendMessage = catchAsync(async (req, res) => {
     data: {
       message: populatedMessage,
       conversationId: conversation._id,
+      recipient,
     },
   });
 });
@@ -261,7 +323,11 @@ export const getAvailableRecipients = catchAsync(async (req, res) => {
 
   // For sale_partners we surface businessName too for nicer display.
   let enriched = users;
-  if (req.user.role === "admin" || req.user.role === "sale_partner") {
+  const hasPartnerRecipient = users.some(
+    (user) => normalizeRole(user.role) === "sale_partner"
+  );
+
+  if (hasPartnerRecipient) {
     const partnerProfiles = await SalePartner.find({
       userId: { $in: users.map((u) => u._id) },
     }).select("userId businessName tier");
@@ -418,6 +484,70 @@ export const deleteMessage = catchAsync(async (req, res) => {
     success: true,
     message: "Message deleted successfully",
     data: null
+  });
+});
+
+export const editMessage = catchAsync(async (req, res) => {
+  const { conversationId, messageId } = req.params;
+  const { content } = req.body;
+  const userId = req.user._id;
+
+  if (!mongoose.Types.ObjectId.isValid(conversationId) || !mongoose.Types.ObjectId.isValid(messageId)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid ID(s)");
+  }
+
+  const trimmed = String(content || "").trim();
+  if (!trimmed) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Content cannot be empty");
+  }
+
+  const conversation = await Inbox.findOne({ _id: conversationId, participants: userId });
+  if (!conversation) {
+    throw new AppError(httpStatus.NOT_FOUND, "Conversation not found");
+  }
+
+  const message = conversation.messages.id(messageId);
+  if (!message) {
+    throw new AppError(httpStatus.NOT_FOUND, "Message not found");
+  }
+
+  if (message.sender_id.toString() !== userId.toString()) {
+    throw new AppError(httpStatus.FORBIDDEN, "You can only edit your own messages");
+  }
+
+  message.content = trimmed;
+  message.isEdited = true;
+  message.editedAt = new Date();
+  await conversation.save();
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Message edited successfully",
+    data: message,
+  });
+});
+
+export const deleteConversation = catchAsync(async (req, res) => {
+  const { id } = req.params;
+  const userId = req.user._id;
+
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid conversation ID");
+  }
+
+  const conversation = await Inbox.findOne({ _id: id, participants: userId });
+  if (!conversation) {
+    throw new AppError(httpStatus.NOT_FOUND, "Conversation not found");
+  }
+
+  await Inbox.findByIdAndDelete(id);
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Conversation deleted successfully",
+    data: null,
   });
 });
 

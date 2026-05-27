@@ -28,7 +28,7 @@ const chatSchema = new mongoose.Schema(
       default: null,
     },
     unreadCount: {
-      type: Map,
+      type: Map, 
       of: Number,
       default: {},
     },

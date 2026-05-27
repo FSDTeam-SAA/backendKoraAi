@@ -20,6 +20,16 @@ const messageSchema = new Schema(
       default: "",
     },
 
+    fileName: {
+      type: String,
+      default: "",
+    },
+
+    fileType: {
+      type: String,
+      default: "",
+    },
+
     isRead: {
       type: Boolean,
       default: false,
@@ -38,6 +48,16 @@ const messageSchema = new Schema(
     isSystemMessage: {
       type: Boolean,
       default: false,
+    },
+
+    isEdited: {
+      type: Boolean,
+      default: false,
+    },
+
+    editedAt: {
+      type: Date,
+      default: null,
     },
   },
 

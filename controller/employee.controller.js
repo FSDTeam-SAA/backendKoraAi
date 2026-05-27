@@ -59,9 +59,13 @@ export const createEmployee = catchAsync(async (req, res) => {
     password,
     phoneNumber: phoneNumber.trim(),
     role: "employee",
-    isEmailVerified: true 
+    addedBy: userId,
+    businessOwnerId: userId,
+    verificationInfo: {
+      verified: true,
+    },
   });
-  
+
   user.setOTP(hashOTP(otp), 5);
   await user.save();
 

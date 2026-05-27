@@ -10,8 +10,7 @@ import Earning from "../model/earning.model.js";
 import AppError from "../errors/AppError.js";
 import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/sendResponse.js";
-import { generateOTP, hashOTP } from "../utils/commonMethod.js";
-import { otpEmailTemplate, sendEmail } from "../utils/sendEmail.js";
+import { sendEmail } from "../utils/sendEmail.js";
 
 export const getPartnerDashboard = catchAsync(async (req, res) => {
   const partnerId = req.user._id;
@@ -103,10 +102,16 @@ export const createPartner = catchAsync(async (req, res) => {
   const adminId = req.user._id;
 
   // Validate required fields
-  if (!name || !email || !password || !businessName) {
+  if (
+    !name?.trim() ||
+    !email?.trim() ||
+    !password ||
+    !phoneNumber?.trim() ||
+    !businessName?.trim()
+  ) {
     throw new AppError(
       httpStatus.BAD_REQUEST,
-      "Required fields: name, email, password, and businessName must be provided"
+      "Required fields: name, email, password, phoneNumber, and businessName must be provided"
     );
   }
 
@@ -125,7 +130,15 @@ export const createPartner = catchAsync(async (req, res) => {
   }
 
   // Validate commission rate
-  const commissionRateValue = commissionRate || 20;
+  const commissionRateValue =
+    commissionRate === undefined || commissionRate === null || commissionRate === ""
+      ? 20
+      : Number(commissionRate);
+
+  if (Number.isNaN(commissionRateValue)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Commission rate must be a valid number");
+  }
+
   if (commissionRateValue < 0 || commissionRateValue > 100) {
     throw new AppError(
       httpStatus.BAD_REQUEST,
@@ -138,19 +151,19 @@ export const createPartner = catchAsync(async (req, res) => {
     throw new AppError(httpStatus.BAD_REQUEST, "Invalid territory ID");
   }
 
-  // Generate OTP
-  const otp = generateOTP(6);
-
   // Create user account
   const user = new User({
     name: name.trim(),
     email: email.toLowerCase().trim(),
     password,
-    phoneNumber: phoneNumber?.trim() || "N/A",
+    phoneNumber: phoneNumber.trim(),
     role: "sale_partner",
+    addedBy: adminId,
+    verificationInfo: {
+      verified: true,
+    },
   });
 
-  user.setOTP(hashOTP(otp), 5);
   await user.save();
 
   // Create sale partner profile
@@ -174,8 +187,30 @@ export const createPartner = catchAsync(async (req, res) => {
     });
   }
 
-  // Send welcome email
-  await sendEmail(email, "Welcome to KoraAI Partner Program", otpEmailTemplate(otp, "account setup"));
+  // Admin-created partner accounts are ready to use immediately.
+  // Email delivery should not block account creation.
+  try {
+    await sendEmail(
+      user.email,
+      "Your KoraAI sales partner account is ready",
+      `
+        <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px;">
+          <h2 style="margin: 0 0 12px; color: #111827;">Welcome to KoraAI</h2>
+          <p style="margin: 0 0 12px; color: #4b5563; line-height: 1.6;">
+            Hi ${user.name}, your sales partner account has been created by the admin team.
+          </p>
+          <p style="margin: 0 0 12px; color: #4b5563; line-height: 1.6;">
+            You can now sign in to the sales partner dashboard using the email address shared with you and the temporary password provided by admin.
+          </p>
+          <p style="margin: 0; color: #6b7280; font-size: 13px;">
+            For security, please change your password after your first login.
+          </p>
+        </div>
+      `
+    );
+  } catch (error) {
+    console.error("Failed to send sales partner welcome email:", error);
+  }
 
   // Populate partner data
   const populatedPartner = await SalePartner.findById(partner._id)
