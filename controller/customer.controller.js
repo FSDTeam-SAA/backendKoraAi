@@ -1,18 +1,20 @@
 import mongoose from "mongoose";
 import httpStatus from "http-status";
 import Customer from "../model/customer.model.js";
+import User from "../model/user.model.js";
 import Appointment from "../model/appointment.model.js";
 import Accounting from "../model/accounting.model.js";
 import AppError from "../errors/AppError.js";
 import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/sendResponse.js";
+import { generateOTP } from "../utils/commonMethod.js";
+import { sendEmail } from "../utils/sendEmail.js";
 
 export const createCustomer = catchAsync(async (req, res) => {
-  const { name, email, phone, notes, tags } = req.body;
+  const { name, email, phone, password, notes, tags } = req.body;
   const userId = req.user._id;
   const userRole = req.user.role;
 
-  
   if (!name || !email || !phone) {
     throw new AppError(
       httpStatus.BAD_REQUEST,
@@ -20,26 +22,59 @@ export const createCustomer = catchAsync(async (req, res) => {
     );
   }
 
-  
   const trimmedName = name.trim();
   const trimmedEmail = email.toLowerCase().trim();
   const trimmedPhone = phone.trim();
   const trimmedNotes = notes?.trim();
 
-  
-  const owner_id = userRole === "business_owner" ? userId : req.body.owner_id;
-  const partner_id = userRole === "sale_partner" ? userId : req.body.partner_id || null;
+  let owner_id = userRole === "business_owner" ? userId : null;
+  const partner_id = userRole === "sale_partner" ? userId : (req.body.partner_id || null);
 
+  // When a sale_partner creates a customer, also register them as a business_owner
+  if (userRole === "sale_partner") {
+    if (!password || String(password).trim().length < 6) {
+      throw new AppError(httpStatus.BAD_REQUEST, "Password is required and must be at least 6 characters");
+    }
 
-  if (owner_id && !mongoose.Types.ObjectId.isValid(owner_id)) {
-    throw new AppError(httpStatus.BAD_REQUEST, "Invalid owner ID");
+    const existingUser = await User.findOne({ email: trimmedEmail });
+
+    if (existingUser) {
+      if (existingUser.role !== "business_owner") {
+        throw new AppError(httpStatus.CONFLICT, "A user with this email already exists with a different role");
+      }
+      owner_id = existingUser._id;
+    } else {
+      const businessOwner = await User.create({
+        name: trimmedName,
+        email: trimmedEmail,
+        password: String(password).trim(),
+        phoneNumber: trimmedPhone,
+        role: "business_owner",
+        addedBy: userId,
+        verificationInfo: { verified: true },
+      });
+      owner_id = businessOwner._id;
+
+      await sendEmail(
+        trimmedEmail,
+        "Welcome to KoraAI — Your Account Details",
+        `<p>Hi ${trimmedName},</p>
+         <p>Your KoraAI business owner account has been created by your sales partner.</p>
+         <p><strong>Email:</strong> ${trimmedEmail}<br/>
+         <strong>Password:</strong> ${String(password).trim()}</p>
+         <p>Please log in and change your password after first login.</p>`
+      );
+    }
+  }
+
+  if (!owner_id) {
+    throw new AppError(httpStatus.BAD_REQUEST, "owner_id is required");
   }
 
   const existingCustomer = await Customer.findOne({ email: trimmedEmail });
   if (existingCustomer) {
     throw new AppError(httpStatus.CONFLICT, "Customer with this email already exists");
   }
-
 
   const customer = await Customer.create({
     name: trimmedName,
@@ -48,15 +83,14 @@ export const createCustomer = catchAsync(async (req, res) => {
     notes: trimmedNotes,
     tags: tags || [],
     owner_id,
-    partner_id
+    partner_id,
   });
 
-  // Send response
   sendResponse(res, {
     statusCode: httpStatus.CREATED,
     success: true,
     message: "Customer created successfully",
-    data: customer
+    data: customer,
   });
 });
 

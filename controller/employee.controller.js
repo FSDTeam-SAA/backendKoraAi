@@ -96,12 +96,11 @@ export const createEmployee = catchAsync(async (req, res) => {
 });
 
 export const getAllEmployees = catchAsync(async (req, res) => {
-  const { page = 1, limit = 10, status } = req.query;
+  const { page = 1, limit = 10, status, search } = req.query;
   const userId = req.user._id;
 
- 
   const filter = { owner_id: userId };
- 
+
   if (status) {
     if (!EMPLOYEE_STATUSES.includes(status)) {
       throw new AppError(
@@ -112,6 +111,18 @@ export const getAllEmployees = catchAsync(async (req, res) => {
     filter.status = status;
   }
 
+  if (search) {
+    const regex = { $regex: search.trim(), $options: "i" };
+    const matchingUsers = await User.find({
+      businessOwnerId: userId,
+      role: "employee",
+      name: regex,
+    }).select("_id");
+    filter.$or = [
+      { userId: { $in: matchingUsers.map((u) => u._id) } },
+      { position: regex },
+    ];
+  }
 
   const skip = (Number(page) - 1) * Number(limit);
 

@@ -36,8 +36,10 @@ export const getProfile = catchAsync(async (req, res) => {
       email: user.email,
       phoneNumber: user.phoneNumber || "",
       profileImage: user.profileImage || { public_id: "", url: "" },
+      jobTitle: user.jobTitle || "",
+      businessName: user.businessName || "",
+      bio: user.bio || "",
       role: user.role,
-      service: user.service || "",
       isEmailVerified: user.isEmailVerified,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
@@ -46,7 +48,7 @@ export const getProfile = catchAsync(async (req, res) => {
 });
 
 export const updateProfile = catchAsync(async (req, res) => {
-  const { name, phoneNumber, service } = req.body;
+  const { name, phoneNumber, jobTitle, businessName, bio } = req.body;
 
   const user = await User.findById(req.user?._id);
 
@@ -54,37 +56,33 @@ export const updateProfile = catchAsync(async (req, res) => {
     throw new AppError(httpStatus.NOT_FOUND, "User not found");
   }
 
-  const trimmedName =
-    name !== undefined && name !== null ? String(name).trim() : "";
-  const trimmedService =
-    service !== undefined && service !== null ? String(service).trim() : "";
-  const trimmedPhoneNumber =
-    phoneNumber !== undefined && phoneNumber !== null
-      ? String(phoneNumber).trim()
-      : "";
-
-  if (!trimmedName) {
-    throw new AppError(httpStatus.BAD_REQUEST, "Name is required");
+  if (name !== undefined && name !== null) {
+    const trimmed = String(name).trim();
+    if (!trimmed) throw new AppError(httpStatus.BAD_REQUEST, "Name cannot be empty");
+    user.name = trimmed;
   }
 
-  if (!trimmedService) {
-    throw new AppError(httpStatus.BAD_REQUEST, "Service is required");
+  if (phoneNumber !== undefined && phoneNumber !== null) {
+    user.phoneNumber = String(phoneNumber).trim();
   }
 
-  if (!allowedServices.includes(trimmedService)) {
-    throw new AppError(httpStatus.BAD_REQUEST, "Invalid service selected");
+  if (jobTitle !== undefined && jobTitle !== null) {
+    user.jobTitle = String(jobTitle).trim();
   }
 
-  user.name = trimmedName;
-  user.service = trimmedService;
-  user.phoneNumber = trimmedPhoneNumber;
+  if (businessName !== undefined && businessName !== null) {
+    user.businessName = String(businessName).trim();
+  }
+
+  if (bio !== undefined && bio !== null) {
+    user.bio = String(bio).trim();
+  }
 
   if (req.file) {
-    const upload = await uploadOnCloudinary(req.file.buffer);
-
+    const uploaded = await uploadOnCloudinary(req.file.buffer);
     user.profileImage = {
-      public_id: upload.public_id,
-      url: upload.secure_url,
+      public_id: uploaded.public_id,
+      url: uploaded.secure_url,
     };
   }
 
@@ -100,8 +98,10 @@ export const updateProfile = catchAsync(async (req, res) => {
       email: user.email,
       phoneNumber: user.phoneNumber || "",
       profileImage: user.profileImage || { public_id: "", url: "" },
+      jobTitle: user.jobTitle || "",
+      businessName: user.businessName || "",
+      bio: user.bio || "",
       role: user.role,
-      service: user.service || "",
       isEmailVerified: user.isEmailVerified,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,

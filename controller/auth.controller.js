@@ -1,4 +1,5 @@
 import User from "../model/user.model.js";
+import Customer from "../model/customer.model.js";
 import AppError from "../errors/AppError.js";
 import catchAsync from "../utils/catchAsync.js";
 import httpStatus from "http-status";
@@ -415,6 +416,56 @@ export const addSalesPartnerByAdmin = catchAsync(async (req, res) => {
       email: salesPartner.email,
       role: salesPartner.role,
       otp, // dev only
+    },
+  });
+});
+
+export const addBusinessOwnerBySalePartner = catchAsync(async (req, res) => {
+  const { name, email, password, phoneNumber } = req.body;
+  const salePartner = req.user;
+
+  if (salePartner.role !== "sale_partner") {
+    throw new AppError(httpStatus.FORBIDDEN, "Only sale partners can register business owners");
+  }
+
+  if (!name || !email || !password || !phoneNumber) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Name, email, password and phone are required");
+  }
+
+  const exists = await User.findOne({ email: email.toLowerCase().trim() });
+  if (exists) {
+    throw new AppError(httpStatus.CONFLICT, "Email already registered");
+  }
+
+  const businessOwner = await User.create({
+    name: name.trim(),
+    email: email.toLowerCase().trim(),
+    password,
+    phoneNumber: phoneNumber.trim(),
+    role: "business_owner",
+    addedBy: salePartner._id,
+    verificationInfo: { verified: true },
+  });
+
+  await Customer.create({
+    name: businessOwner.name,
+    email: businessOwner.email,
+    phone: businessOwner.phoneNumber,
+    owner_id: businessOwner._id,
+    partner_id: salePartner._id,
+    status: "active",
+  });
+
+  sendResponse(res, {
+    statusCode: httpStatus.CREATED,
+    success: true,
+    message: "Business owner registered successfully",
+    data: {
+      _id: businessOwner._id,
+      name: businessOwner.name,
+      email: businessOwner.email,
+      phoneNumber: businessOwner.phoneNumber,
+      role: businessOwner.role,
     },
   });
 });

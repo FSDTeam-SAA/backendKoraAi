@@ -8,7 +8,8 @@ import {
   verifyResetPasswordOTP,
   logout,
   addEmployeebyBusinessOwner,
-  addSalesPartnerByAdmin
+  addSalesPartnerByAdmin,
+  addBusinessOwnerBySalePartner,
 } from "../controller/auth.controller.js";
 
 import { protect } from "../middleware/auth.middleware.js";
@@ -27,8 +28,13 @@ addEmployeebyBusinessOwner
 );
 router.post(
   "/add-sales-partner",
-  protect, // Authentication middleware
+  protect,
   addSalesPartnerByAdmin
+);
+router.post(
+  "/add-business-owner",
+  protect,
+  addBusinessOwnerBySalePartner
 );
 
 export default router;
