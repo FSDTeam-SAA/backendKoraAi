@@ -30,8 +30,8 @@ export const createCustomer = catchAsync(async (req, res) => {
   let owner_id = userRole === "business_owner" ? userId : null;
   const partner_id = userRole === "sale_partner" ? userId : (req.body.partner_id || null);
 
-  // When a sale_partner creates a customer, also register them as a business_owner
-  if (userRole === "sale_partner") {
+  // sale_partner or admin creating a customer → also register as business_owner
+  if (userRole === "sale_partner" || userRole === "admin") {
     if (!password || String(password).trim().length < 6) {
       throw new AppError(httpStatus.BAD_REQUEST, "Password is required and must be at least 6 characters");
     }
@@ -59,7 +59,7 @@ export const createCustomer = catchAsync(async (req, res) => {
         trimmedEmail,
         "Welcome to KoraAI — Your Account Details",
         `<p>Hi ${trimmedName},</p>
-         <p>Your KoraAI business owner account has been created by your sales partner.</p>
+         <p>Your KoraAI business owner account has been created.</p>
          <p><strong>Email:</strong> ${trimmedEmail}<br/>
          <strong>Password:</strong> ${String(password).trim()}</p>
          <p>Please log in and change your password after first login.</p>`
