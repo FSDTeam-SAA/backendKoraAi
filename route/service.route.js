@@ -1,5 +1,5 @@
 import express from "express";
-import { protect } from "../middleware/auth.middleware.js";
+import { protect, isBusinessOwner } from "../middleware/auth.middleware.js";
 import {
   createService,
   getAllServices,
@@ -12,13 +12,13 @@ const router = express.Router();
 
 router.use(protect);
 
-// CREATE — only business_owner (enforced in controller)
-router.post("/", createService);
-
-// GET / UPDATE / DELETE — available for all authenticated roles
+// READ — available for all authenticated roles (admin, sale_partner, business_owner)
 router.get("/", getAllServices);
 router.get("/:id", getServiceById);
-router.put("/:id", updateService);
-router.delete("/:id", deleteService);
+
+// CREATE / UPDATE / DELETE — only business_owner
+router.post("/", isBusinessOwner, createService);
+router.put("/:id", isBusinessOwner, updateService);
+router.delete("/:id", isBusinessOwner, deleteService);
 
 export default router;
