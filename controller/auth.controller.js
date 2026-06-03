@@ -310,63 +310,9 @@ export const logout = catchAsync(async (req, res) => {
 
 
 
-export const addEmployeebyBusinessOwner = catchAsync(async (req, res) => {
-  const { name, email, password, confirmPassword, phoneNumber } = req.body;
-  
-  const businessOwner = req.user;
-
-  if (businessOwner.role !== "business_owner") {
-    throw new AppError(httpStatus.FORBIDDEN, "Only business owner can add employees");
-  }
-
-  if (!name || !email || !password || !confirmPassword || !phoneNumber) {
-    throw new AppError(httpStatus.BAD_REQUEST, "All fields required");
-  }
-
-  if (password !== confirmPassword) {
-    throw new AppError(httpStatus.BAD_REQUEST, "Passwords not match");
-  }
-
-  const exists = await User.findOne({
-    email: email.toLowerCase().trim(),
-  });
-
-  if (exists) {
-    throw new AppError(httpStatus.BAD_REQUEST, "Email already exists");
-  }
-
-  const employee = await User.create({
-    name,
-    email: email.toLowerCase().trim(),
-    password,
-    phoneNumber,
-    role: "employee",
-    addedBy: businessOwner._id,
-    businessOwnerId: businessOwner._id,
-    verificationInfo: {
-      verified: true,
-    },
-  });
-
-  const otp = generateOTP();
-
-  employee.setOTP(otp);
-  await employee.save();
-
-  await sendEmail(employee.email, "Email Verification OTP", `Your OTP is ${otp}`);
-
-  sendResponse(res, {
-    statusCode: httpStatus.CREATED,
-    success: true,
-    message: "Employee added successfully. Verify OTP sent to email.",
-    data: {
-      email: employee.email,
-      role: employee.role,
-      otp, // dev only
-    },
-  });
-});
-
+// Employee creation is handled by the canonical flow:
+//   POST /employees -> createEmployee (employee.controller.js)
+// which creates the User AND the Employee record and emails login credentials.
 
 export const addSalesPartnerByAdmin = catchAsync(async (req, res) => {
   const { name, email, password, confirmPassword, phoneNumber } = req.body;
