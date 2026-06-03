@@ -34,6 +34,64 @@ export const otpEmailTemplate = (otp, purpose = "verification") => {
   `;
 };
 
+export const employeeWelcomeTemplate = ({
+  employeeName,
+  email,
+  password,
+  position,
+  ownerName,
+  loginUrl,
+}) => {
+  return `
+    <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 600px; margin: auto; border-radius: 14px; overflow: hidden; background-color: #f9fafb; box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08);">
+
+      <!-- Header -->
+      <div style="background: linear-gradient(135deg, #4f46e5, #3b82f6); padding: 30px; text-align: center; color: #ffffff;">
+        <h1 style="margin: 0; font-size: 26px; font-weight: bold;">Welcome to KoraAI</h1>
+        <p style="margin-top: 6px; font-size: 15px; opacity: 0.9;">
+          ${ownerName ? `${ownerName} has added you to their team` : "Your team account is ready"}
+        </p>
+      </div>
+
+      <!-- Body -->
+      <div style="padding: 30px; background-color: #ffffff;">
+        <p style="font-size: 16px; color: #111827; margin: 0 0 16px;">
+          Hi ${employeeName || "there"},
+        </p>
+        <p style="font-size: 15px; color: #374151; line-height: 1.6; margin: 0 0 24px;">
+          An account has been created for you${position ? ` as <strong>${position}</strong>` : ""} on KoraAI.
+          Use the credentials below to sign in. We recommend changing your password after your first login.
+        </p>
+
+        <div style="margin: 24px 0; padding: 20px; background-color: #eff6ff; border-radius: 10px; border-left: 4px solid #3b82f6;">
+          <p style="font-size: 15px; color: #111827; margin: 0 0 10px;"><strong>Email:</strong> ${email}</p>
+          <p style="font-size: 15px; color: #111827; margin: 0;"><strong>Temporary Password:</strong> ${password}</p>
+        </div>
+
+        ${
+          loginUrl
+            ? `<div style="text-align: center; margin: 30px 0;">
+                 <a href="${loginUrl}" target="_blank"
+                   style="display: inline-block; padding: 14px 28px; background-color: #3b82f6; color: #ffffff; font-size: 16px; font-weight: 600; border-radius: 8px; text-decoration: none; box-shadow: 0 4px 10px rgba(59, 130, 246, 0.3);">
+                   Sign In
+                 </a>
+               </div>`
+            : ""
+        }
+
+        <p style="font-size: 13px; color: #6b7280; text-align: center; margin: 16px 0 0;">
+          If you were not expecting this email, please ignore it.
+        </p>
+      </div>
+
+      <!-- Footer -->
+      <div style="background-color: #f3f4f6; text-align: center; padding: 15px; font-size: 13px; color: #9ca3af;">
+        &copy; 2025 KoraAI. All rights reserved.
+      </div>
+    </div>
+  `;
+};
+
 export const sendMessageTemplate = ({ email, name,phone, message }) => {
   return `
     <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 650px; margin: auto; border: 1px solid #e5e7eb; padding: 30px; border-radius: 12px; background-color: #ffffff; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);">

@@ -114,7 +114,7 @@ Errors are returned through the global error handler with a status code and mess
 2. `mainroute/index.js` mounts `/appointment` and `/appointments` to the same `route/appointment.route.js` file.
 3. `route/appointmentdashboard.route.js` exists and is imported, but is not mounted in `mainroute/index.js`. Its dashboard-style endpoints are not reachable unless the router is mounted.
 4. Public `/auth/register` only creates `business_owner` users. It rejects any other role.
-5. `/auth/add-employee` creates employee users and requires a business owner token.
+5. `POST /employees` creates employee users (User + Employee record) and requires a business owner token. It emails login credentials to the new employee.
 6. `/auth/add-sales-partner` creates sales partner users and requires an admin token.
 7. There is no public admin registration endpoint. Create an admin directly in MongoDB or promote a user in the database before testing admin-only flows.
 8. `/auth/logout` is routed without `protect`, but the controller expects `req.user`. In the current code it returns `401 Unauthorized` unless the route is updated to use `protect`.
@@ -292,7 +292,7 @@ Authorization: Bearer {{businessOwnerToken}}
 ```
 
 ```http
-POST {{base_url}}/auth/add-employee
+POST {{base_url}}/employees
 Content-Type: application/json
 ```
 
@@ -303,38 +303,19 @@ Body:
   "name": "Employee QA",
   "email": "{{employeeEmail}}",
   "password": "{{employeePassword}}",
-  "confirmPassword": "{{employeePassword}}",
-  "phoneNumber": "+15550000002"
+  "phoneNumber": "+15550000002",
+  "position": "Barber"
 }
 ```
 
 Expected:
 
 - Status `201`
-- `data.role` is `employee`
-- `data.otp` is returned
+- An `Employee` record is created (visible in `GET /employees`)
+- The employee account is created already verified
+- Login credentials are emailed to the employee's address
 
-### 4.8 Verify Employee Email
-
-```http
-POST {{base_url}}/auth/verify-email
-Content-Type: application/json
-```
-
-Body:
-
-```json
-{
-  "email": "{{employeeEmail}}",
-  "otp": "OTP_FROM_ADD_EMPLOYEE"
-}
-```
-
-Expected:
-
-- Status `200`
-
-### 4.9 Login Employee
+### 4.8 Login Employee
 
 ```http
 POST {{base_url}}/auth/login
@@ -1903,7 +1884,7 @@ Authorization: Bearer {{adminToken}}
 
 ## 19. Employees Module Flow
 
-Current-code blocker: `route/employee.route.js` uses role guards without `protect`. Functional testing requires middleware fix. Use `/auth/add-employee` for the currently working employee creation path.
+Employee creation, listing, and management all run through `/employees` (see `route/employee.route.js`, which applies `protect` before the role guards). Creating an employee here makes both the `User` and the `Employee` record and emails the login credentials to the employee.
 
 ### 19.1 Create Employee Profile
 
@@ -3208,7 +3189,6 @@ Use this checklist to confirm every mounted route has been tested.
 | Auth | `POST` | `/auth/reset-password` |
 | Auth | `POST` | `/auth/verify-reset-otp` |
 | Auth | `POST` | `/auth/logout` |
-| Auth | `POST` | `/auth/add-employee` |
 | Auth | `POST` | `/auth/add-sales-partner` |
 | User | `GET` | `/user/profile` |
 | User | `PUT` | `/user/profile` |
@@ -3417,7 +3397,7 @@ Run these after the happy path.
 | Duplicate registration | Register the same email twice | `400`, `Email already exists` |
 | Login before verification | Register but do not verify, then login | `403`, `Email not verified` |
 | Wrong password | Login with wrong password | `403`, `Wrong password` |
-| Non-owner adds employee | `/auth/add-employee` with employee token | `403` |
+| Non-owner adds employee | `POST /employees` with employee token | `403` |
 | Invalid service | Update profile with unknown `service` | `400` |
 | Business owner uses employee work route | `/work/attendance` with owner token | `403` |
 | Empty message | `/message/send` without text and files | `400` |

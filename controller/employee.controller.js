@@ -6,8 +6,7 @@ import Appointment from "../model/appointment.model.js";
 import AppError from "../errors/AppError.js";
 import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/sendResponse.js";
-import { generateOTP, hashOTP } from "../utils/commonMethod.js";
-import { otpEmailTemplate, sendEmail } from "../utils/sendEmail.js";
+import { employeeWelcomeTemplate, sendEmail } from "../utils/sendEmail.js";
 
 const EMPLOYEE_STATUSES = ["working", "on_break", "on_leave", "off"];
 const ACTIVE_EMPLOYEE_STATUSES = ["working", "on_break"];
@@ -49,10 +48,7 @@ export const createEmployee = catchAsync(async (req, res) => {
     throw new AppError(httpStatus.CONFLICT, "Email already registered");
   }
 
-  
-  const otp = generateOTP(6);
-  
-  
+
   const user = new User({
     name: name.trim(),
     email: email.toLowerCase().trim(),
@@ -66,10 +62,9 @@ export const createEmployee = catchAsync(async (req, res) => {
     },
   });
 
-  user.setOTP(hashOTP(otp), 5);
   await user.save();
 
-  
+
   const employee = await Employee.create({
     userId: user._id,
     owner_id: userId,
@@ -79,8 +74,24 @@ export const createEmployee = catchAsync(async (req, res) => {
     status: "working"
   });
 
- 
-  await sendEmail(email, "Welcome to KoraAI Team", otpEmailTemplate(otp, "account setup"));
+  // Send the login credentials to the employee's email.
+  // Do not fail employee creation if the email cannot be sent.
+  try {
+    await sendEmail(
+      user.email,
+      "Welcome to KoraAI Team",
+      employeeWelcomeTemplate({
+        employeeName: user.name,
+        email: user.email,
+        password,
+        position: employee.position,
+        ownerName: req.user.name,
+        loginUrl: process.env.FRONTEND_URL || "http://localhost:3001",
+      })
+    );
+  } catch (error) {
+    console.error("Failed to send employee welcome email:", error?.message);
+  }
 
 
   const populatedEmployee = await Employee.findById(employee._id)
