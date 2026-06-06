@@ -8,6 +8,7 @@ import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/sendResponse.js";
 import { uploadOnCloudinary } from "../utils/commonMethod.js";
 import { getIO } from "../utils/socket.js";
+import { mirrorChatToInbox } from "../utils/messageBridge.js";
 import {
   createNotifications,
   emitNotificationUnreadCount,
@@ -205,6 +206,22 @@ export const sendMessage = catchAsync(async (req, res) => {
       messageType,
     },
   });
+
+  // Mirror direct messages into the Inbox system so /inbox clients (e.g. the owner dashboard) receive them too.
+  if (chat.type === "direct" && chat.participants.length === 2) {
+    const otherParticipant = chat.participants.find(
+      (participant) => participant.toString() !== req.user._id.toString()
+    );
+
+    if (otherParticipant) {
+      await mirrorChatToInbox({
+        senderId: req.user._id,
+        recipientId: otherParticipant,
+        text: trimmedText,
+        attachments,
+      });
+    }
+  }
 
   sendResponse(res, {
     statusCode: httpStatus.CREATED,

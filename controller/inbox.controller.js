@@ -8,6 +8,7 @@ import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/sendResponse.js";
 import { getIO } from "../utils/socket.js";
 import { uploadOnCloudinary } from "../utils/commonMethod.js";
+import { mirrorInboxToChat } from "../utils/messageBridge.js";
 
 // Emit safely — never crash a request if io isn't ready.
 const safeEmit = (room, event, payload) => {
@@ -288,6 +289,16 @@ export const sendMessage = catchAsync(async (req, res) => {
     safeEmit(`user:${participantId}`, "inbox:new-message", payload);
   });
   safeEmit(`chat:${conversation._id}`, "inbox:new-message", payload);
+
+  // Mirror into the Chat system so /chat clients (e.g. the employee app) receive it too.
+  await mirrorInboxToChat({
+    senderId: userId,
+    recipientId,
+    content: trimmedContent,
+    fileUrl: uploadedFileUrl,
+    fileName: uploadedFileName,
+    fileType: uploadedFileType,
+  });
 
   // Send response
   sendResponse(res, {
