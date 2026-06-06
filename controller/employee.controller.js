@@ -3,6 +3,7 @@ import httpStatus from "http-status";
 import User from "../model/user.model.js";
 import Employee from "../model/employee.model.js";
 import Appointment from "../model/appointment.model.js";
+import Attendance from "../model/attendance.model.js";
 import AppError from "../errors/AppError.js";
 import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/sendResponse.js";
@@ -172,6 +173,72 @@ export const getAllEmployees = catchAsync(async (req, res) => {
       totalPages: Math.ceil(total / Number(limit)),
       summary
     }
+  });
+});
+
+// Business owner: live attendance for the whole team (today by default)
+const formatAttendanceWorkedTime = (minutes) => {
+  const total = minutes || 0;
+  const hours = Math.floor(total / 60);
+  const rem = total % 60;
+  if (hours > 0 && rem > 0) return `${hours}h ${rem}m`;
+  if (hours > 0) return `${hours}h`;
+  return `${rem}m`;
+};
+
+export const getTeamAttendance = catchAsync(async (req, res) => {
+  const ownerId = req.user._id;
+  const date = req.query.date || new Date().toISOString().split("T")[0];
+
+  const employees = await Employee.find({ owner_id: ownerId })
+    .populate("userId", "name profileImage")
+    .select("userId position status");
+
+  const userIds = employees.map((employee) => employee.userId?._id).filter(Boolean);
+
+  const records = await Attendance.find({
+    userId: { $in: userIds },
+    date,
+  });
+
+  const byUser = {};
+  records.forEach((record) => {
+    byUser[String(record.userId)] = record;
+  });
+
+  const data = employees.map((employee) => {
+    const record = byUser[String(employee.userId?._id)] || null;
+
+    return {
+      employeeId: employee._id,
+      userId: employee.userId?._id || null,
+      name: employee.userId?.name || "Employee",
+      profileImage: employee.userId?.profileImage || null,
+      position: employee.position,
+      status: employee.status,
+      attendance: record
+        ? {
+            date: record.date,
+            checkInTime: record.checkInTime,
+            checkOutTime: record.checkOutTime,
+            totalWorkedTime: formatAttendanceWorkedTime(record.totalWorkedMinutes),
+            isActiveSession: record.isActiveSession,
+          }
+        : null,
+    };
+  });
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Team attendance fetched",
+    data,
+    meta: {
+      date,
+      totalEmployees: employees.length,
+      checkedIn: data.filter((item) => item.attendance?.checkInTime).length,
+      activeNow: data.filter((item) => item.attendance?.isActiveSession).length,
+    },
   });
 });
 
@@ -366,15 +433,17 @@ export const getEmployeeSchedule = catchAsync(async (req, res) => {
     };
   }
 
-  // Fetch appointments
+  // Fetch appointments — populate BOTH client (self-bookings) and customer (owner/staff-created)
   const appointments = await Appointment.find(filter)
     .populate("client", "name email phoneNumber profileImage")
+    .populate("customer", "name email phone")
     .sort({ appointmentDate: 1, startTime: 1 });
 
-  // Format schedule
+  // Format schedule — prefer the customer record, fall back to the client (booking user)
   const schedule = appointments.map(app => ({
     id: app._id,
-    customer: app.client,
+    customer: app.customer || app.client,
+    service: app.service,
     date: app.appointmentDate,
     startTime: app.startTime,
     endTime: app.endTime,

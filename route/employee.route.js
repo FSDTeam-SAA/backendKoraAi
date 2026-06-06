@@ -1,6 +1,6 @@
 import express from "express";
-import { createEmployee, getAllEmployees, getEmployeeById, updateEmployee, deleteEmployee, getEmployeeSchedule, 
-                    updateEmployeeSchedule, getEmployeePerformance, toggleEmployeeStatus } 
+import { createEmployee, getAllEmployees, getEmployeeById, updateEmployee, deleteEmployee, getEmployeeSchedule,
+                    updateEmployeeSchedule, getEmployeePerformance, toggleEmployeeStatus, getTeamAttendance }
 from "../controller/employee.controller.js";
 import { protect, isBusinessOwner, isOwnerOrEmployee } from "../middleware/auth.middleware.js";
 
@@ -11,6 +11,8 @@ router.use(protect);
 
 router.post("/", isBusinessOwner, createEmployee);
 router.get("/",  isBusinessOwner, getAllEmployees);
+// Specific routes must come before the dynamic "/:id" route
+router.get("/attendance", isBusinessOwner, getTeamAttendance);
 router.get("/:id", isOwnerOrEmployee, getEmployeeById);
 router.put("/:id",  isBusinessOwner, updateEmployee);
 router.delete("/:id", isBusinessOwner, deleteEmployee);
