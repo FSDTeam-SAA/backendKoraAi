@@ -3,6 +3,7 @@ import Attendance from "../model/attendance.model.js";
 import Leave from "../model/leave.model.js";
 import LeaveBalance from "../model/leaveBalance.model.js";
 import User from "../model/user.model.js";
+import Employee from "../model/employee.model.js";
 import { uploadOnCloudinary } from "../utils/commonMethod.js";
 import AppError from "../errors/AppError.js";
 import sendResponse from "../utils/sendResponse.js";
@@ -372,18 +373,22 @@ export const createLeave = catchAsync(async (req, res) => {
     attachments,
   });
 
-  const reviewers = await User.find({
-    role: { $in: ["admin", "employee"] },
-    _id: { $ne: req.user._id },
-  }).select("_id");
+  // Notify the employee's business owner (falls back to admins if not linked)
+  let reviewerIds = [];
+  if (req.user.businessOwnerId) {
+    reviewerIds = [req.user.businessOwnerId.toString()];
+  } else {
+    const admins = await User.find({ role: "admin" }).select("_id");
+    reviewerIds = admins.map((reviewer) => reviewer._id.toString());
+  }
 
   await createNotifications({
-    recipients: reviewers.map((reviewer) => reviewer._id.toString()),
+    recipients: reviewerIds,
     sender: req.user._id,
     type: "leave",
     title: "New leave request",
     body: `${req.user.name} requested ${leave.leaveType} from ${formatDateOnly(leave.startDate)} to ${formatDateOnly(leave.endDate)}`,
-    link: `/work/leave/${leave._id}`,
+    link: `/requests`,
     reference: leave._id,
     referenceModel: "Leave",
     metadata: {
@@ -413,6 +418,43 @@ export const getMyLeaves = catchAsync(async (req, res) => {
   });
 });
 
+// Business owner: all leave requests submitted by their employees
+export const getTeamLeaves = catchAsync(async (req, res) => {
+  const employees = await Employee.find({ owner_id: req.user._id }).select(
+    "userId position"
+  );
+
+  const userIds = employees.map((employee) => employee.userId).filter(Boolean);
+
+  const positionByUser = {};
+  employees.forEach((employee) => {
+    positionByUser[String(employee.userId)] = employee.position;
+  });
+
+  const leaves = await Leave.find({ user: { $in: userIds } })
+    .populate("user", "name email phoneNumber profileImage")
+    .sort({ createdAt: -1 });
+
+  const data = leaves.map((leave) => {
+    const obj = leave.toObject();
+    return {
+      ...obj,
+      position: positionByUser[String(leave.user?._id)] || "Employee",
+    };
+  });
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Team leaves fetched",
+    data,
+    meta: {
+      total: data.length,
+      pending: data.filter((item) => item.status === "Pending").length,
+    },
+  });
+});
+
 export const getLeaveById = catchAsync(async (req, res) => {
   const leave = await Leave.findById(req.params.id);
 
@@ -438,6 +480,18 @@ export const updateLeaveAction = catchAsync(async (req, res) => {
 
   if (!leave) {
     throw new AppError(httpStatus.NOT_FOUND, "Leave not found");
+  }
+
+  // A business owner may only act on leaves submitted by their own employees
+  if (req.user.role === "business_owner") {
+    const ownEmployee = await Employee.findOne({
+      owner_id: req.user._id,
+      userId: leave.user,
+    });
+
+    if (!ownEmployee) {
+      throw new AppError(httpStatus.FORBIDDEN, "This leave does not belong to your team");
+    }
   }
 
   if (!["Approved", "Rejected"].includes(status)) {
