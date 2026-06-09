@@ -97,6 +97,8 @@ export const getAllAppointments = catchAsync(async (req, res) => {
   // Calculate pagination
   const skip = (Number(page) - 1) * Number(limit);
 
+  console.log("Filter for fetching appointments:", filter);
+
   // Fetch appointments and total count in parallel
   const [appointments, total] = await Promise.all([
     Appointment.find(filter)

@@ -20,49 +20,132 @@ export const getPartnerDashboard = catchAsync(async (req, res) => {
     throw new AppError(httpStatus.BAD_REQUEST, "Invalid partner ID");
   }
 
-  // Calculate month start date
-  const currentDate = new Date();
-  const monthStart = new Date(currentDate.getFullYear(), currentDate.getMonth(), 1);
+  // Month boundaries (this month vs last month for growth comparisons)
+  const now = new Date();
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+
+  // 14-day UTC day buckets for the KPI sparklines
+  const trendDays = 14;
+  const trendStart = new Date(now);
+  trendStart.setUTCHours(0, 0, 0, 0);
+  trendStart.setUTCDate(trendStart.getUTCDate() - (trendDays - 1));
+
+  const dayKeys = [];
+  for (let i = 0; i < trendDays; i += 1) {
+    const day = new Date(trendStart);
+    day.setUTCDate(trendStart.getUTCDate() + i);
+    dayKeys.push(day.toISOString().slice(0, 10));
+  }
+
+  const toTrend = (rows) => {
+    const map = {};
+    for (const row of rows) map[row._id] = row.value || 0;
+    return dayKeys.map((key) => map[key] || 0);
+  };
+
+  const countTrend = (match) => [
+    { $match: { ...match, createdAt: { $gte: trendStart } } },
+    {
+      $group: {
+        _id: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
+        value: { $sum: 1 },
+      },
+    },
+  ];
+
+  const sumCommission = (match) => [
+    { $match: match },
+    { $group: { _id: null, total: { $sum: "$commission" } } },
+  ];
 
   // Fetch all dashboard data in parallel
   const [
     partner,
     totalCustomers,
+    customersThisMonth,
+    customersLastMonth,
     totalLeads,
+    leadsThisMonth,
+    leadsLastMonth,
+    leadsGenerated,
+    generatedThisMonth,
+    generatedLastMonth,
     dealsClosed,
+    dealsThisMonth,
+    dealsLastMonth,
     commissionAgg,
     monthlyCommissionAgg,
-    activeLeads
+    lastMonthCommissionAgg,
+    pendingPayoutAgg,
+    activeLeads,
+    customersTrendRows,
+    leadsTrendRows,
+    generatedTrendRows,
+    dealsTrendRows,
+    commissionTrendRows,
   ] = await Promise.all([
     SalePartner.findOne({ userId: partnerId })
       .populate("territory_id", "name region manager")
       .populate("userId", "name email profileImage"),
+
     Customer.countDocuments({ partner_id: partnerId }),
+    Customer.countDocuments({ partner_id: partnerId, createdAt: { $gte: monthStart } }),
+    Customer.countDocuments({ partner_id: partnerId, createdAt: { $gte: lastMonthStart, $lt: monthStart } }),
+
     Lead.countDocuments({ owner_id: partnerId }),
+    Lead.countDocuments({ owner_id: partnerId, createdAt: { $gte: monthStart } }),
+    Lead.countDocuments({ owner_id: partnerId, createdAt: { $gte: lastMonthStart, $lt: monthStart } }),
+
+    Lead.countDocuments({ owner_id: partnerId, source: "lead_generator" }),
+    Lead.countDocuments({ owner_id: partnerId, source: "lead_generator", createdAt: { $gte: monthStart } }),
+    Lead.countDocuments({ owner_id: partnerId, source: "lead_generator", createdAt: { $gte: lastMonthStart, $lt: monthStart } }),
+
     Deal.countDocuments({ partner_id: partnerId, status: "won" }),
-    Earning.aggregate([
-      { $match: { partner_id: partnerId } },
-      { $group: { _id: null, total: { $sum: "$commission" } } }
-    ]),
-    Earning.aggregate([
-      { 
-        $match: { 
-          partner_id: partnerId, 
-          createdAt: { $gte: monthStart } 
-        } 
-      },
-      { $group: { _id: null, total: { $sum: "$commission" } } }
-    ]),
-    Lead.find({ owner_id: partnerId, status: "new" })
+    Deal.countDocuments({ partner_id: partnerId, status: "won", createdAt: { $gte: monthStart } }),
+    Deal.countDocuments({ partner_id: partnerId, status: "won", createdAt: { $gte: lastMonthStart, $lt: monthStart } }),
+
+    Earning.aggregate(sumCommission({ partner_id: partnerId })),
+    Earning.aggregate(sumCommission({ partner_id: partnerId, createdAt: { $gte: monthStart } })),
+    Earning.aggregate(sumCommission({ partner_id: partnerId, createdAt: { $gte: lastMonthStart, $lt: monthStart } })),
+    Earning.aggregate(sumCommission({ partner_id: partnerId, status: "pending" })),
+
+    Lead.find({
+      owner_id: partnerId,
+      status: { $in: ["new", "contacted", "qualified", "proposal"] },
+    })
       .sort({ createdAt: -1 })
       .limit(5)
-      .populate("owner_id", "name email")
+      .select("name email company status estimatedValue source createdAt"),
+
+    Customer.aggregate(countTrend({ partner_id: partnerId })),
+    Lead.aggregate(countTrend({ owner_id: partnerId })),
+    Lead.aggregate(countTrend({ owner_id: partnerId, source: "lead_generator" })),
+    Deal.aggregate(countTrend({ partner_id: partnerId, status: "won" })),
+    Earning.aggregate([
+      { $match: { partner_id: partnerId, createdAt: { $gte: trendStart } } },
+      {
+        $group: {
+          _id: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
+          value: { $sum: "$commission" },
+        },
+      },
+    ]),
   ]);
 
+  const growth = (current, previous) => {
+    if (previous > 0) return Number((((current - previous) / previous) * 100).toFixed(1));
+    if (current > 0) return 100;
+    return 0;
+  };
+
+  const totalCommission = commissionAgg[0]?.total || 0;
+  const monthlyCommission = monthlyCommissionAgg[0]?.total || 0;
+  const lastMonthCommission = lastMonthCommissionAgg[0]?.total || 0;
+
   // Calculate conversion rate
-  const totalDeals = dealsClosed;
-  const conversionRate = totalLeads > 0 
-    ? ((totalDeals / totalLeads) * 100).toFixed(1)
+  const conversionRate = totalLeads > 0
+    ? Number(((dealsClosed / totalLeads) * 100).toFixed(1))
     : 0;
 
   // Prepare dashboard data
@@ -79,10 +162,26 @@ export const getPartnerDashboard = catchAsync(async (req, res) => {
     metrics: {
       totalCustomers,
       totalLeads,
+      leadsGenerated,
       dealsClosed,
-      totalCommission: commissionAgg[0]?.total || 0,
-      monthlyCommission: monthlyCommissionAgg[0]?.total || 0,
-      conversionRate: Number(conversionRate)
+      totalCommission,
+      monthlyCommission,
+      pendingPayout: pendingPayoutAgg[0]?.total || 0,
+      conversionRate
+    },
+    growth: {
+      customers: growth(customersThisMonth, customersLastMonth),
+      leads: growth(leadsThisMonth, leadsLastMonth),
+      leadsGenerated: growth(generatedThisMonth, generatedLastMonth),
+      deals: growth(dealsThisMonth, dealsLastMonth),
+      commission: growth(monthlyCommission, lastMonthCommission)
+    },
+    trends: {
+      customers: toTrend(customersTrendRows),
+      leads: toTrend(leadsTrendRows),
+      leadsGenerated: toTrend(generatedTrendRows),
+      deals: toTrend(dealsTrendRows),
+      commission: toTrend(commissionTrendRows)
     },
     activeLeads,
     lastUpdated: new Date()

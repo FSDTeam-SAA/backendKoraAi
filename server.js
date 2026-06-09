@@ -10,6 +10,7 @@ import router from "./mainroute/index.js";
 import globalErrorHandler from "./middleware/globalErrorHandler.js";
 import notFound from "./middleware/notFound.js";
 import { initSocket } from "./utils/socket.js";
+import { stripeWebhook } from "./controller/subscription.controller.js";
 
 const app = express();
 
@@ -49,6 +50,14 @@ app.use(
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
   })
+);
+
+// Stripe webhook needs the raw request body for signature verification,
+// so it MUST be registered before the JSON body parser below.
+app.post(
+  "/api/v1/webhook/stripe",
+  express.raw({ type: "application/json" }),
+  stripeWebhook
 );
 
 app.use(express.json());
