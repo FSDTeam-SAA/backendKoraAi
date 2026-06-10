@@ -32,6 +32,24 @@ const attendanceSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+
+    //New Added
+
+    breakStartTime: {
+      type: Date,
+      default: null,
+},
+
+totalBreakMinutes: {
+  type: Number,
+  default: 0,
+},
+
+isOnBreak: {
+  type: Boolean,
+  default: false,
+},
+//
   },
   {
     timestamps: true,

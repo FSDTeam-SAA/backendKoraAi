@@ -56,3 +56,30 @@ cron.schedule("10 * * * *", async () => {
     console.error("Error updating spot status:", error);
   }
 });*/
+
+
+
+
+import cron from "node-cron";
+import Appointment from "../model/appointment.model.js";
+
+cron.schedule("* * * * *", async () => {
+  const now = new Date();
+
+  const activeAppointments = await Appointment.find({
+    status: { $in: ["started", "ongoing"] },
+  });
+
+  for (const appointment of activeAppointments) {
+    const [h, m] = appointment.endTime.split(":").map(Number);
+
+    const endDateTime = new Date(appointment.appointmentDate);
+    endDateTime.setHours(h, m, 0, 0);
+
+    if (now >= endDateTime) {
+      appointment.status = "completed";
+      appointment.completedAt = now;
+      await appointment.save();
+    }
+  }
+});

@@ -11,6 +11,7 @@ import {
   getLeaveById,
   updateLeaveAction,
   getMyLeaveBalance,
+  getMonthlyAttendanceSummary
 } from "../controller/work.controller.js";
 
 const router = express.Router();
@@ -31,6 +32,8 @@ router.put("/leave/:id/action", protect, isBusinessOwner, updateLeaveAction);
 
 // Leave Balance
 router.get("/leave-balance", protect, isEmployee, getMyLeaveBalance);
+
+router.get("/monthly-summary", protect, isEmployee, getMonthlyAttendanceSummary);
 
 export default router;
 

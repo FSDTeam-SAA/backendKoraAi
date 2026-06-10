@@ -39,6 +39,7 @@ const formatDateOnly = (dateValue) => {
 
 // ================= ATTENDANCE =================
 
+// 
 export const handleAttendance = catchAsync(async (req, res) => {
   const { action } = req.body;
   const userId = req.user?._id;
@@ -74,7 +75,7 @@ export const handleAttendance = catchAsync(async (req, res) => {
 
   const buildResponseData = (attendanceDoc) => {
     const attendanceObj = attendanceDoc.toObject();
-    const { totalWorkedMinutes, ...rest } = attendanceObj;
+    const { totalWorkedMinutes, totalBreakMinutes, ...rest } = attendanceObj;
 
     return {
       _id: rest._id,
@@ -83,6 +84,9 @@ export const handleAttendance = catchAsync(async (req, res) => {
       checkInTime: rest.checkInTime,
       checkOutTime: rest.checkOutTime,
       totalWorkedTime: formatWorkedTime(totalWorkedMinutes || 0),
+      totalBreakTime: formatWorkedTime(totalBreakMinutes || 0),
+      breakStartTime: rest.breakStartTime || null,
+      isOnBreak: rest.isOnBreak || false,
       isActiveSession: rest.isActiveSession,
       createdAt: rest.createdAt,
       updatedAt: rest.updatedAt,
@@ -92,10 +96,7 @@ export const handleAttendance = catchAsync(async (req, res) => {
 
   if (action === "check-in") {
     if (now < officeStartTime) {
-      throw new AppError(
-        httpStatus.BAD_REQUEST,
-        "Check-in starts at 8:00 AM"
-      );
+      throw new AppError(httpStatus.BAD_REQUEST, "Check-in starts at 8:00 AM");
     }
 
     if (now >= officeEndTime) {
@@ -116,10 +117,16 @@ export const handleAttendance = catchAsync(async (req, res) => {
         checkInTime: now,
         checkOutTime: null,
         totalWorkedMinutes: 0,
+        breakStartTime: null,
+        totalBreakMinutes: 0,
+        isOnBreak: false,
         isActiveSession: true,
       });
     } else {
       attendance.isActiveSession = true;
+      attendance.checkOutTime = null;
+      attendance.breakStartTime = null;
+      attendance.isOnBreak = false;
       await attendance.save();
     }
 
@@ -127,6 +134,51 @@ export const handleAttendance = catchAsync(async (req, res) => {
       statusCode: httpStatus.OK,
       success: true,
       message: "Checked in successfully",
+      data: buildResponseData(attendance),
+    });
+  }
+
+  if (action === "break") {
+    if (!attendance || !attendance.checkInTime) {
+      throw new AppError(httpStatus.BAD_REQUEST, "No check-in found");
+    }
+
+    if (!attendance.isActiveSession) {
+      throw new AppError(httpStatus.BAD_REQUEST, "No active session");
+    }
+
+    if (attendance.isOnBreak) {
+      const breakStartTime = new Date(attendance.breakStartTime);
+
+      const breakMinutes = Math.floor(
+        (now.getTime() - breakStartTime.getTime()) / (1000 * 60)
+      );
+
+      attendance.totalBreakMinutes =
+        (attendance.totalBreakMinutes || 0) + Math.max(breakMinutes, 0);
+
+      attendance.breakStartTime = null;
+      attendance.isOnBreak = false;
+
+      await attendance.save();
+
+      return sendResponse(res, {
+        statusCode: httpStatus.OK,
+        success: true,
+        message: "Break ended successfully",
+        data: buildResponseData(attendance),
+      });
+    }
+
+    attendance.breakStartTime = now;
+    attendance.isOnBreak = true;
+
+    await attendance.save();
+
+    return sendResponse(res, {
+      statusCode: httpStatus.OK,
+      success: true,
+      message: "Break started successfully",
       data: buildResponseData(attendance),
     });
   }
@@ -140,26 +192,40 @@ export const handleAttendance = catchAsync(async (req, res) => {
       throw new AppError(httpStatus.BAD_REQUEST, "No active session");
     }
 
+    let totalBreakMinutes = attendance.totalBreakMinutes || 0;
+
+    if (attendance.isOnBreak && attendance.breakStartTime) {
+      const runningBreakMinutes = Math.floor(
+        (now.getTime() - new Date(attendance.breakStartTime).getTime()) /
+          (1000 * 60)
+      );
+
+      totalBreakMinutes += Math.max(runningBreakMinutes, 0);
+      attendance.breakStartTime = null;
+      attendance.isOnBreak = false;
+    }
+
     let effectiveCheckInTime = new Date(attendance.checkInTime);
 
     if (effectiveCheckInTime < officeStartTime) {
       effectiveCheckInTime = officeStartTime;
     }
 
-    // 5 PM এর পরে checkout করলে 5 PM final checkout ধরা হবে
-    const effectiveCheckOutTime =
-      now > officeEndTime ? officeEndTime : now;
+    const effectiveCheckOutTime = now > officeEndTime ? officeEndTime : now;
 
     let totalWorkedMinutes = Math.floor(
       (effectiveCheckOutTime.getTime() - effectiveCheckInTime.getTime()) /
         (1000 * 60)
     );
 
+    totalWorkedMinutes = totalWorkedMinutes - totalBreakMinutes;
+
     if (totalWorkedMinutes < 0) {
       totalWorkedMinutes = 0;
     }
 
     attendance.checkOutTime = effectiveCheckOutTime;
+    attendance.totalBreakMinutes = totalBreakMinutes;
     attendance.totalWorkedMinutes = totalWorkedMinutes;
     attendance.isActiveSession = false;
 
@@ -742,3 +808,119 @@ export const deleteMyLeave = catchAsync(async (req, res) => {
     data: null,
   });
 });*/
+
+
+
+
+export const getMonthlyAttendanceSummary = catchAsync(async (req, res) => {
+  const userId = req.user?._id;
+  const { month, year } = req.query;
+
+  if (!userId) {
+    throw new AppError(httpStatus.UNAUTHORIZED, "User not authenticated");
+  }
+
+  if (!month || !year) {
+    throw new AppError(httpStatus.BAD_REQUEST, "month and year are required");
+  }
+
+  const monthNum = Number(month);
+  const yearNum = Number(year);
+
+  if (
+    Number.isNaN(monthNum) ||
+    Number.isNaN(yearNum) ||
+    monthNum < 1 ||
+    monthNum > 12
+  ) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid month or year");
+  }
+
+  const formatWorkedTime = (minutes) => {
+    const hours = Math.floor(minutes / 60);
+    const remainingMinutes = minutes % 60;
+
+    if (hours > 0 && remainingMinutes > 0) {
+      return `${hours} hour ${remainingMinutes} min`;
+    }
+
+    if (hours > 0) return `${hours} hour`;
+
+    return `${remainingMinutes} min`;
+  };
+
+  const pad = (value) => String(value).padStart(2, "0");
+
+  const startDate = new Date(yearNum, monthNum - 1, 1);
+  const endDate = new Date(yearNum, monthNum, 0);
+
+  const records = await Attendance.find({
+    userId,
+    date: {
+      $gte: `${yearNum}-${pad(monthNum)}-01`,
+      $lte: `${yearNum}-${pad(monthNum)}-${pad(endDate.getDate())}`,
+    },
+  });
+
+  const attendanceMap = {};
+  records.forEach((record) => {
+    attendanceMap[record.date] = record;
+  });
+
+  const summary = {
+    present: 0,
+    absent: 0,
+    late: 0,
+    holiday: 0,
+  };
+
+  const days = [];
+
+  for (let day = 1; day <= endDate.getDate(); day++) {
+    const currentDate = new Date(yearNum, monthNum - 1, day);
+    const dateKey = `${yearNum}-${pad(monthNum)}-${pad(day)}`;
+
+    const dayOfWeek = currentDate.getDay();
+    const isHoliday = dayOfWeek === 5 || dayOfWeek === 6; // Friday/Saturday
+
+    const record = attendanceMap[dateKey];
+
+    let status = "absent";
+
+    if (isHoliday && !record) {
+      status = "holiday";
+    } else if (record?.checkInTime) {
+      const checkIn = new Date(record.checkInTime);
+      const officeStart = new Date(checkIn);
+      officeStart.setHours(8, 0, 0, 0);
+
+      status = checkIn > officeStart ? "late" : "present";
+    }
+
+    summary[status] += 1;
+
+    days.push({
+      date: dateKey,
+      day,
+      status,
+      checkInTime: record?.checkInTime || null,
+      checkOutTime: record?.checkOutTime || null,
+      totalWorkedTime: formatWorkedTime(record?.totalWorkedMinutes || 0),
+      totalBreakTime: formatWorkedTime(record?.totalBreakMinutes || 0),
+      isActiveSession: record?.isActiveSession || false,
+      isOnBreak: record?.isOnBreak || false,
+    });
+  }
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Monthly attendance summary fetched",
+    data: {
+      month: monthNum,
+      year: yearNum,
+      summary,
+      days,
+    },
+  });
+});
