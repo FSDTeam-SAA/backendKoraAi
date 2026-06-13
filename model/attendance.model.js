@@ -10,7 +10,7 @@ const attendanceSchema = new mongoose.Schema(
 
     date: {
       type: String, // YYYY-MM-DD
-      required: true,
+      // required: true,
     },
 
     checkInTime: {

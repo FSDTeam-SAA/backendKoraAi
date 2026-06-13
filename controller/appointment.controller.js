@@ -591,6 +591,7 @@ export const createAppointment = catchAsync(async (req, res) => {
 //   });
 // });
 
+//getAllAppointments
 
 export const getAppointments = catchAsync(async (req, res) => {
   const {
