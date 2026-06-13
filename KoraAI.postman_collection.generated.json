@@ -1,0 +1,415 @@
+{
+  "info": {
+    "name": "KoraAI API (generated)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "/auth",
+      "item": [
+        { "name": "POST /auth/register", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"},{"key":"Content-Type","value":"application/json"}], "url": { "raw": "{{baseUrl}}/auth/register" } } },
+        { "name": "POST /auth/verify-email", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"},{"key":"Content-Type","value":"application/json"}], "url": { "raw": "{{baseUrl}}/auth/verify-email" } } },
+        { "name": "POST /auth/login", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"},{"key":"Content-Type","value":"application/json"}], "url": { "raw": "{{baseUrl}}/auth/login" } } },
+        { "name": "POST /auth/forget-password", "request": { "method": "POST", "header": [{"key":"Content-Type","value":"application/json"}], "url": { "raw": "{{baseUrl}}/auth/forget-password" } } },
+        { "name": "POST /auth/reset-password", "request": { "method": "POST", "header": [{"key":"Content-Type","value":"application/json"}], "url": { "raw": "{{baseUrl}}/auth/reset-password" } } },
+        { "name": "POST /auth/verify-reset-otp", "request": { "method": "POST", "header": [{"key":"Content-Type","value":"application/json"}], "url": { "raw": "{{baseUrl}}/auth/verify-reset-otp" } } },
+        { "name": "POST /auth/logout", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/auth/logout" } } },
+        { "name": "POST /auth/add-sales-partner", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/auth/add-sales-partner" } } },
+        { "name": "POST /auth/add-business-owner", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/auth/add-business-owner" } } }
+      ]
+    },
+    {
+      "name": "/user",
+      "item": [
+        { "name": "GET /user/profile", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/user/profile" } } },
+        { "name": "PUT /user/profile", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"},{"key":"Content-Type","value":"multipart/form-data"}], "url": { "raw": "{{baseUrl}}/user/profile" } } },
+        { "name": "PUT /user/change-password", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"},{"key":"Content-Type","value":"application/json"}], "url": { "raw": "{{baseUrl}}/user/change-password" } } }
+      ]
+    },
+    {
+      "name": "/work",
+      "item": [
+        { "name": "POST /work/attendance", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/work/attendance" } } },
+        { "name": "GET /work/attendance", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/work/attendance" } } },
+        { "name": "GET /work/attendance/all", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/work/attendance/all" } } },
+        { "name": "POST /work/leave", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"},{"key":"Content-Type","value":"multipart/form-data"}], "url": { "raw": "{{baseUrl}}/work/leave" } } },
+        { "name": "GET /work/leave", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/work/leave" } } },
+        { "name": "GET /work/leave/all", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/work/leave/all" } } },
+        { "name": "GET /work/leave/:id", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/work/leave/:id" } } },
+        { "name": "PUT /work/leave/:id/action", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/work/leave/:id/action" } } },
+        { "name": "GET /work/leave-balance", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/work/leave-balance" } } },
+        { "name": "GET /work/monthly-summary", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/work/monthly-summary" } } }
+      ]
+    },
+    {
+      "name": "/chat",
+      "item": [
+        { "name": "GET /chat/", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/chat/" } } },
+        { "name": "POST /chat/open-conversation", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"},{"key":"Content-Type","value":"application/json"}], "url": { "raw": "{{baseUrl}}/chat/open-conversation" } } }
+      ]
+    },
+    {
+      "name": "/message",
+      "item": [
+        { "name": "POST /message/send", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/message/send" } } },
+        { "name": "PUT /message/:chatId/read", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/message/:chatId/read" } } },
+        { "name": "PUT /message/:id/edit", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/message/:id/edit" } } },
+        { "name": "PUT /message/:id/delete-for-me", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/message/:id/delete-for-me" } } },
+        { "name": "PUT /message/:id/delete-for-everyone", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/message/:id/delete-for-everyone" } } },
+        { "name": "POST /message/create", "request": { "method": "POST", "header": [{"key":"Content-Type","value":"multipart/form-data"}], "url": { "raw": "{{baseUrl}}/message/create" } } },
+        { "name": "GET /message/my-groups", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/message/my-groups" } } },
+        { "name": "GET /message/:chatId/details", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/message/:chatId/details" } } },
+        { "name": "GET /message/:chatId/messages", "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/message/:chatId/messages" } } },
+        { "name": "POST /message/:chatId/members/add", "request": { "method": "POST", "url": { "raw": "{{baseUrl}}/message/:chatId/members/add" } } },
+        { "name": "DELETE /message/:chatId/members/:memberId/remove", "request": { "method": "DELETE", "url": { "raw": "{{baseUrl}}/message/:chatId/members/:memberId/remove" } } },
+        { "name": "POST /message/:chatId/leave", "request": { "method": "POST", "url": { "raw": "{{baseUrl}}/message/:chatId/leave" } } },
+        { "name": "PUT /message/:chatId/admins/:memberId/toggle", "request": { "method": "PUT", "url": { "raw": "{{baseUrl}}/message/:chatId/admins/:memberId/toggle" } } },
+        { "name": "PUT /message/:chatId/settings", "request": { "method": "PUT", "header": [{"key":"Content-Type","value":"multipart/form-data"}], "url": { "raw": "{{baseUrl}}/message/:chatId/settings" } } }
+      ]
+    },
+    {
+      "name": "/mail",
+      "item": [
+        { "name": "POST /mail/", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/mail/" } } },
+        { "name": "GET /mail/", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/mail/" } } },
+        { "name": "GET /mail/unread-count", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/mail/unread-count" } } },
+        { "name": "GET /mail/:id", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/mail/:id" } } },
+        { "name": "PUT /mail/:id", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/mail/:id" } } },
+        { "name": "PUT /mail/:id/star", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/mail/:id/star" } } },
+        { "name": "DELETE /mail/:id", "request": { "method": "DELETE", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/mail/:id" } } },
+        { "name": "POST /mail/:id/action", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/mail/:id/action" } } }
+      ]
+    },
+    {
+      "name": "/call",
+      "item": [
+        { "name": "POST /call/", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/call/" } } },
+        { "name": "PUT /call/:id/accept", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/call/:id/accept" } } },
+        { "name": "PUT /call/:id/reject", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/call/:id/reject" } } },
+        { "name": "PUT /call/:id/cancel", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/call/:id/cancel" } } },
+        { "name": "PUT /call/:id/end", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/call/:id/end" } } },
+        { "name": "GET /call/", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/call/" } } },
+        { "name": "GET /call/:id", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/call/:id" } } }
+      ]
+    },
+    {
+      "name": "/folder",
+      "item": [
+        { "name": "POST /folder/", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/folder/" } } },
+        { "name": "GET /folder/", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/folder/" } } },
+        { "name": "PUT /folder/:folderId", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/folder/:folderId" } } },
+        { "name": "DELETE /folder/:folderId", "request": { "method": "DELETE", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/folder/:folderId" } } },
+        { "name": "POST /folder/:folderId/chats", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/folder/:folderId/chats" } } },
+        { "name": "DELETE /folder/:folderId/chats/:chatId", "request": { "method": "DELETE", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/folder/:folderId/chats/:chatId" } } },
+        { "name": "GET /folder/:folderId/chats", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/folder/:folderId/chats" } } }
+      ]
+    },
+    {
+      "name": "/appointments",
+      "item": [
+        { "name": "POST /appointments/", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"},{"key":"Content-Type","value":"application/json"}], "url": { "raw": "{{baseUrl}}/appointments/" } } },
+        { "name": "GET /appointments/available-slots", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/appointments/available-slots" } } },
+        { "name": "GET /appointments/", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/appointments/" } } },
+        { "name": "GET /appointments/employees", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/appointments/employees" } } },
+        { "name": "GET /appointments/my-bookings", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/appointments/my-bookings" } } },
+        { "name": "GET /appointments/employee/calendar", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/appointments/employee/calendar" } } },
+        { "name": "GET /appointments/daily-briefing", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/appointments/daily-briefing" } } },
+        { "name": "GET /appointments/:id", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/appointments/:id" } } },
+        { "name": "PUT /appointments/:id", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"},{"key":"Content-Type","value":"application/json"}], "url": { "raw": "{{baseUrl}}/appointments/:id" } } }
+      ]
+    },
+    {
+      "name": "/notification",
+      "item": [
+        { "name": "GET /notification/", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/notification/" } } },
+        { "name": "GET /notification/unread-count", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/notification/unread-count" } } },
+        { "name": "PUT /notification/read-all", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/notification/read-all" } } },
+        { "name": "PUT /notification/:id/read", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/notification/:id/read" } } },
+        { "name": "DELETE /notification/:id", "request": { "method": "DELETE", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/notification/:id" } } }
+      ]
+    },
+    {
+      "name": "/ai-data",
+      "item": [
+        { "name": "POST /ai-data/create-ai-data", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/ai-data/create-ai-data" } } },
+        { "name": "GET /ai-data/get-ai-data", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/ai-data/get-ai-data" } } },
+        { "name": "DELETE /ai-data/delete-ai-data/:id", "request": { "method": "DELETE", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/ai-data/delete-ai-data/:id" } } }
+      ]
+    },
+    {
+      "name": "/admin",
+      "item": [
+        { "name": "GET /admin/dashboard", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/admin/dashboard" } } },
+        { "name": "GET /admin/users", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/admin/users" } } },
+        { "name": "GET /admin/users/:id", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/admin/users/:id" } } },
+        { "name": "PATCH /admin/users/:id/role", "request": { "method": "PATCH", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/admin/users/:id/role" } } },
+        { "name": "PATCH /admin/users/:id/suspend", "request": { "method": "PATCH", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/admin/users/:id/suspend" } } },
+        { "name": "DELETE /admin/users/:id", "request": { "method": "DELETE", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/admin/users/:id" } } },
+        { "name": "GET /admin/activity", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/admin/activity" } } },
+        { "name": "GET /admin/settings", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/admin/settings" } } },
+        { "name": "PUT /admin/settings", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/admin/settings" } } }
+      ]
+    },
+    {
+      "name": "/partners",
+      "item": [
+        { "name": "GET /partners/dashboard", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/partners/dashboard" } } },
+        { "name": "POST /partners/", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/partners/" } } },
+        { "name": "GET /partners/", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/partners/" } } },
+        { "name": "GET /partners/:id", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/partners/:id" } } },
+        { "name": "PUT /partners/:id", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/partners/:id" } } },
+        { "name": "DELETE /partners/:id", "request": { "method": "DELETE", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/partners/:id" } } },
+        { "name": "GET /partners/:id/performance", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/partners/:id/performance" } } },
+        { "name": "PATCH /partners/:id/assign-territory", "request": { "method": "PATCH", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/partners/:id/assign-territory" } } }
+      ]
+    },
+    {
+      "name": "/territories",
+      "item": [
+        { "name": "POST /territories/bulk-assign", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/territories/bulk-assign" } } },
+        { "name": "POST /territories/", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/territories/" } } },
+        { "name": "GET /territories/", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/territories/" } } },
+        { "name": "GET /territories/:id", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/territories/:id" } } },
+        { "name": "PUT /territories/:id", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/territories/:id" } } },
+        { "name": "DELETE /territories/:id", "request": { "method": "DELETE", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/territories/:id" } } },
+        { "name": "GET /territories/:id/leads", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/territories/:id/leads" } } },
+        { "name": "GET /territories/:id/performance", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/territories/:id/performance" } } },
+        { "name": "PATCH /territories/:id/unassign", "request": { "method": "PATCH", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/territories/:id/unassign" } } }
+      ]
+    },
+    {
+      "name": "/customers",
+      "item": [
+        { "name": "GET /customers/stats", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/customers/stats" } } },
+        { "name": "GET /customers/search", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/customers/search" } } },
+        { "name": "POST /customers/import", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/customers/import" } } },
+        { "name": "POST /customers/", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/customers/" } } },
+        { "name": "GET /customers/", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/customers/" } } },
+        { "name": "GET /customers/:id", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/customers/:id" } } },
+        { "name": "PUT /customers/:id", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/customers/:id" } } },
+        { "name": "DELETE /customers/:id", "request": { "method": "DELETE", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/customers/:id" } } },
+        { "name": "GET /customers/:id/history", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/customers/:id/history" } } }
+      ]
+    },
+    {
+      "name": "/leads",
+      "item": [
+        { "name": "GET /leads/analytics", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/leads/analytics" } } },
+        { "name": "POST /leads/generate", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/leads/generate" } } },
+        { "name": "POST /leads/bulk-status", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/leads/bulk-status" } } },
+        { "name": "POST /leads/", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/leads/" } } },
+        { "name": "GET /leads/", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/leads/" } } },
+        { "name": "GET /leads/:id", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/leads/:id" } } },
+        { "name": "PUT /leads/:id", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/leads/:id" } } },
+        { "name": "DELETE /leads/:id", "request": { "method": "DELETE", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/leads/:id" } } },
+        { "name": "PATCH /leads/:id/status", "request": { "method": "PATCH", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/leads/:id/status" } } },
+        { "name": "POST /leads/:id/convert", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/leads/:id/convert" } } }
+      ]
+    },
+    {
+      "name": "/deals",
+      "item": [
+        { "name": "POST /deals/", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/deals/" } } },
+        { "name": "GET /deals/", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/deals/" } } },
+        { "name": "GET /deals/:id", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/deals/:id" } } },
+        { "name": "PUT /deals/:id", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/deals/:id" } } },
+        { "name": "DELETE /deals/:id", "request": { "method": "DELETE", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/deals/:id" } } },
+        { "name": "PATCH /deals/:id/close", "request": { "method": "PATCH", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/deals/:id/close" } } }
+      ]
+    },
+    {
+      "name": "/employees",
+      "item": [
+        { "name": "POST /employees/", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/employees/" } } },
+        { "name": "GET /employees/", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/employees/" } } },
+        { "name": "GET /employees/attendance", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/employees/attendance" } } },
+        { "name": "GET /employees/:id", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/employees/:id" } } },
+        { "name": "PUT /employees/:id", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/employees/:id" } } },
+        { "name": "DELETE /employees/:id", "request": { "method": "DELETE", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/employees/:id" } } },
+        { "name": "GET /employees/:id/schedule", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/employees/:id/schedule" } } },
+        { "name": "PATCH /employees/:id/schedule", "request": { "method": "PATCH", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/employees/:id/schedule" } } },
+        { "name": "GET /employees/:id/performance", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/employees/:id/performance" } } },
+        { "name": "PATCH /employees/:id/status", "request": { "method": "PATCH", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/employees/:id/status" } } }
+      ]
+    },
+    {
+      "name": "/free-slots",
+      "item": [
+        { "name": "GET /free-slots/", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/free-slots/" } } },
+        { "name": "POST /free-slots/", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"},{"key":"Content-Type","value":"application/json"}], "url": { "raw": "{{baseUrl}}/free-slots/" } } },
+        { "name": "PUT /free-slots/:id", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"},{"key":"Content-Type","value":"application/json"}], "url": { "raw": "{{baseUrl}}/free-slots/:id" } } },
+        { "name": "DELETE /free-slots/:id", "request": { "method": "DELETE", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/free-slots/:id" } } }
+      ]
+    },
+    {
+      "name": "/calendar",
+      "item": [
+        { "name": "GET /calendar/insights", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/calendar/insights" } } },
+        { "name": "POST /calendar/sync", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/calendar/sync" } } },
+        { "name": "GET /calendar/", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/calendar/" } } },
+        { "name": "POST /calendar/", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"},{"key":"Content-Type","value":"application/json"}], "url": { "raw": "{{baseUrl}}/calendar/" } } },
+        { "name": "PUT /calendar/:id", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/calendar/:id" } } },
+        { "name": "DELETE /calendar/:id", "request": { "method": "DELETE", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/calendar/:id" } } }
+      ]
+    },
+    {
+      "name": "/inbox",
+      "item": [
+        { "name": "GET /inbox/recipients", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/inbox/recipients" } } },
+        { "name": "GET /inbox/search", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/inbox/search" } } },
+        { "name": "GET /inbox/", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/inbox/" } } },
+        { "name": "POST /inbox/", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/inbox/" } } },
+        { "name": "POST /inbox/group", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/inbox/group" } } },
+        { "name": "GET /inbox/:id", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/inbox/:id" } } },
+        { "name": "PATCH /inbox/:id/read", "request": { "method": "PATCH", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/inbox/:id/read" } } },
+        { "name": "DELETE /inbox/:id", "request": { "method": "DELETE", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/inbox/:id" } } },
+        { "name": "DELETE /inbox/:conversationId/messages/:messageId", "request": { "method": "DELETE", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/inbox/:conversationId/messages/:messageId" } } },
+        { "name": "PATCH /inbox/:conversationId/messages/:messageId", "request": { "method": "PATCH", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/inbox/:conversationId/messages/:messageId" } } }
+      ]
+    },
+    {
+      "name": "/accounting",
+      "item": [
+        { "name": "GET /accounting/dashboard", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/accounting/dashboard" } } },
+        { "name": "GET /accounting/revenue", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/accounting/revenue" } } },
+        { "name": "GET /accounting/export", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/accounting/export" } } },
+        { "name": "GET /accounting/", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/accounting/" } } },
+        { "name": "POST /accounting/", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"},{"key":"Content-Type","value":"application/json"}], "url": { "raw": "{{baseUrl}}/accounting/" } } },
+        { "name": "GET /accounting/:id", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/accounting/:id" } } },
+        { "name": "PUT /accounting/:id", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/accounting/:id" } } },
+        { "name": "DELETE /accounting/:id", "request": { "method": "DELETE", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/accounting/:id" } } },
+        { "name": "PATCH /accounting/:id/pay", "request": { "method": "PATCH", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/accounting/:id/pay" } } }
+      ]
+    },
+    {
+      "name": "/earnings",
+      "item": [
+        { "name": "GET /earnings/dashboard", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/earnings/dashboard" } } },
+        { "name": "GET /earnings/payouts", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/earnings/payouts" } } },
+        { "name": "GET /earnings/export", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/earnings/export" } } },
+        { "name": "POST /earnings/withdraw", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/earnings/withdraw" } } },
+        { "name": "GET /earnings/", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/earnings/" } } },
+        { "name": "POST /earnings/", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/earnings/" } } },
+        { "name": "GET /earnings/:id", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/earnings/:id" } } }
+      ]
+    },
+    {
+      "name": "/analytics",
+      "item": [
+        { "name": "GET /analytics/dashboard", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/analytics/dashboard" } } },
+        { "name": "GET /analytics/revenue", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/analytics/revenue" } } },
+        { "name": "GET /analytics/partners", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/analytics/partners" } } },
+        { "name": "GET /analytics/territories", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/analytics/territories" } } },
+        { "name": "GET /analytics/funnel", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/analytics/funnel" } } },
+        { "name": "GET /analytics/top-performers", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/analytics/top-performers" } } },
+        { "name": "GET /analytics/trends", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/analytics/trends" } } },
+        { "name": "GET /analytics/export", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/analytics/export" } } }
+      ]
+    },
+    {
+      "name": "/support",
+      "item": [
+        { "name": "GET /support/stats", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/support/stats" } } },
+        { "name": "POST /support/", "request": { "method": "POST", "header": [{"key":"Content-Type","value":"application/json"}], "url": { "raw": "{{baseUrl}}/support/" } } },
+        { "name": "GET /support/", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/support/" } } },
+        { "name": "GET /support/:id", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/support/:id" } } },
+        { "name": "PUT /support/:id", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/support/:id" } } },
+        { "name": "PATCH /support/:id/close", "request": { "method": "PATCH", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/support/:id/close" } } },
+        { "name": "POST /support/:id/reply", "request": { "method": "POST", "header": [{"key":"Content-Type","value":"application/json"}], "url": { "raw": "{{baseUrl}}/support/:id/reply" } } },
+        { "name": "PATCH /support/:id/assign", "request": { "method": "PATCH", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/support/:id/assign" } } }
+      ]
+    },
+    {
+      "name": "/requests",
+      "item": [
+        { "name": "POST /requests/", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/requests/" } } },
+        { "name": "GET /requests/", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/requests/" } } },
+        { "name": "GET /requests/history", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/requests/history" } } },
+        { "name": "GET /requests/:id", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/requests/:id" } } },
+        { "name": "PATCH /requests/:id/approve", "request": { "method": "PATCH", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/requests/:id/approve" } } },
+        { "name": "PATCH /requests/:id/reject", "request": { "method": "PATCH", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/requests/:id/reject" } } }
+      ]
+    },
+    {
+      "name": "/approvals",
+      "item": [
+        { "name": "GET /approvals/stats", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/approvals/stats" } } },
+        { "name": "GET /approvals/history", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/approvals/history" } } },
+        { "name": "POST /approvals/bulk", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/approvals/bulk" } } },
+        { "name": "GET /approvals/", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/approvals/" } } },
+        { "name": "GET /approvals/:id", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/approvals/:id" } } },
+        { "name": "PATCH /approvals/:id/approve", "request": { "method": "PATCH", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/approvals/:id/approve" } } },
+        { "name": "PATCH /approvals/:id/reject", "request": { "method": "PATCH", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/approvals/:id/reject" } } }
+      ]
+    },
+    {
+      "name": "/workflows",
+      "item": [
+        { "name": "GET /workflows/stats", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/workflows/stats" } } },
+        { "name": "GET /workflows/history", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/workflows/history" } } },
+        { "name": "POST /workflows/execute", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/workflows/execute" } } },
+        { "name": "GET /workflows/", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/workflows/" } } },
+        { "name": "POST /workflows/", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/workflows/" } } },
+        { "name": "GET /workflows/:id", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/workflows/:id" } } },
+        { "name": "PUT /workflows/:id", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/workflows/:id" } } }
+      ]
+    },
+    {
+      "name": "/activity",
+      "item": [
+        { "name": "GET /activity/stats", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/activity/stats" } } },
+        { "name": "GET /activity/filter", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/activity/filter" } } },
+        { "name": "GET /activity/export", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/activity/export" } } },
+        { "name": "GET /activity/", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/activity/" } } },
+        { "name": "GET /activity/:entityType/:entityId", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/activity/:entityType/:entityId" } } }
+      ]
+    },
+    {
+      "name": "/kora-go",
+      "item": [
+        { "name": "GET /kora-go/overview", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/kora-go/overview" } } },
+        { "name": "GET /kora-go/live-activity", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/kora-go/live-activity" } } },
+        { "name": "GET /kora-go/app-requests", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/kora-go/app-requests" } } },
+        { "name": "GET /kora-go/settings", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/kora-go/settings" } } },
+        { "name": "POST /kora-go/invite", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/kora-go/invite" } } },
+        { "name": "PATCH /kora-go/:id/access", "request": { "method": "PATCH", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/kora-go/:id/access" } } }
+      ]
+    },
+    {
+      "name": "/kora-assistant",
+      "item": [
+        { "name": "POST /kora-assistant/message", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/kora-assistant/message" } } },
+        { "name": "GET /kora-assistant/history", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/kora-assistant/history" } } },
+        { "name": "GET /kora-assistant/suggestions", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/kora-assistant/suggestions" } } },
+        { "name": "DELETE /kora-assistant/history", "request": { "method": "DELETE", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/kora-assistant/history" } } },
+        { "name": "GET /kora-assistant/capabilities", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/kora-assistant/capabilities" } } }
+      ]
+    },
+    {
+      "name": "/services",
+      "item": [
+        { "name": "GET /services/", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/services/" } } },
+        { "name": "GET /services/:id", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/services/:id" } } },
+        { "name": "POST /services/", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"},{"key":"Content-Type","value":"application/json"}], "url": { "raw": "{{baseUrl}}/services/" } } },
+        { "name": "PUT /services/:id", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"},{"key":"Content-Type","value":"application/json"}], "url": { "raw": "{{baseUrl}}/services/:id" } } },
+        { "name": "DELETE /services/:id", "request": { "method": "DELETE", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/services/:id" } } }
+      ]
+    },
+    {
+      "name": "/subscription",
+      "item": [
+        { "name": "GET /subscription/plans", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/subscription/plans" } } },
+        { "name": "GET /subscription/me", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/subscription/me" } } },
+        { "name": "POST /subscription/checkout", "request": { "method": "POST", "header": [{"key":"Content-Type","value":"application/json"}], "url": { "raw": "{{baseUrl}}/subscription/checkout" } } },
+        { "name": "POST /subscription/confirm", "request": { "method": "POST", "header": [{"key":"Content-Type","value":"application/json"}], "url": { "raw": "{{baseUrl}}/subscription/confirm" } } },
+        { "name": "POST /subscription/portal", "request": { "method": "POST", "header": [{"key":"Content-Type","value":"application/json"}], "url": { "raw": "{{baseUrl}}/subscription/portal" } } },
+        { "name": "POST /subscription/cancel", "request": { "method": "POST", "header": [{"key":"Content-Type","value":"application/json"}], "url": { "raw": "{{baseUrl}}/subscription/cancel" } } },
+        { "name": "POST /subscription/admin/plans", "request": { "method": "POST", "header": [{"key":"Authorization","value":"Bearer {{token}}"},{"key":"Content-Type","value":"application/json"}], "url": { "raw": "{{baseUrl}}/subscription/admin/plans" } } },
+        { "name": "GET /subscription/admin/plans", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/subscription/admin/plans" } } },
+        { "name": "GET /subscription/admin/plans/:id", "request": { "method": "GET", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/subscription/admin/plans/:id" } } },
+        { "name": "PUT /subscription/admin/plans/:id", "request": { "method": "PUT", "header": [{"key":"Authorization","value":"Bearer {{token}}"},{"key":"Content-Type","value":"application/json"}], "url": { "raw": "{{baseUrl}}/subscription/admin/plans/:id" } } },
+        { "name": "DELETE /subscription/admin/plans/:id", "request": { "method": "DELETE", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/subscription/admin/plans/:id" } } }
+      ]
+    }
+  ]
+}

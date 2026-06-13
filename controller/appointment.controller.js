@@ -256,11 +256,35 @@ const checkSlotConflict = async ({
   }
 };
 
-const checkActiveSessionConflict = async (employee) => {
+// const checkActiveSessionConflict = async (employee) => {
+//   const query = {
+//     employee,
+//     status: { $in: ["started", "ongoing"] },
+//   };
+
+//   const activeSession = await Appointment.findOne(query);
+
+//   if (activeSession) {
+//     throw new AppError(
+//       httpStatus.BAD_REQUEST,
+//       "You already have an active session. Complete the current session before starting another one"
+//     );
+//   }
+// };
+
+
+const checkActiveSessionConflict = async ({
+  employee,
+  excludeAppointmentId = null,
+}) => {
   const query = {
     employee,
     status: { $in: ["started", "ongoing"] },
   };
+
+  if (excludeAppointmentId) {
+    query._id = { $ne: excludeAppointmentId };
+  }
 
   const activeSession = await Appointment.findOne(query);
 
@@ -819,6 +843,351 @@ export const getSingleAppointment = catchAsync(async (req, res) => {
 // =========================
 // USER + EMPLOYEE: UPDATE APPOINTMENT
 // =========================
+// export const updateAppointment = catchAsync(async (req, res) => {
+//   const { id } = req.params;
+//   const {
+//     appointmentDate,
+//     startTime,
+//     endTime,
+//     status,
+//     internalNotes,
+//     aiSummary,
+//     title,
+//     service,
+//     location,
+//     color,
+//     bookingNotes,
+//   } = req.body;
+
+//   if (!isValidObjectId(id)) {
+//     throw new AppError(httpStatus.BAD_REQUEST, "Invalid appointment id");
+//   }
+
+//   const appointment = await Appointment.findById(id);
+
+//   if (!appointment) {
+//     throw new AppError(httpStatus.NOT_FOUND, "Appointment not found");
+//   }
+
+//   const isClient =
+//     appointment.client?.toString() === req.user._id.toString();
+//   const isEmployee = appointment.employee.toString() === req.user._id.toString();
+//   const isCreator =
+//     appointment.createdBy?.toString() === req.user._id.toString();
+//   const previousStatus = appointment.status;
+//   const isRescheduleRequest = Boolean(appointmentDate || startTime || endTime);
+//   const canManageSchedule = isClient || isCreator;
+
+//   if (!canManageSchedule && !isEmployee) {
+//     throw new AppError(
+//       httpStatus.FORBIDDEN,
+//       "You are not authorized to update this appointment"
+//     );
+//   }
+
+//   if (canManageSchedule) {
+//     if (appointmentDate || startTime || endTime) {
+//       if (!appointmentDate || !startTime || !endTime) {
+//         throw new AppError(
+//           httpStatus.BAD_REQUEST,
+//           "appointmentDate, startTime and endTime are required for reschedule"
+//         );
+//       }
+
+//       if (
+//         ["completed", "cancelled", "started", "ongoing", "no_show"].includes(
+//           appointment.status
+//         )
+//       ) {
+//         throw new AppError(
+//           httpStatus.BAD_REQUEST,
+//           `Cannot reschedule a ${appointment.status} appointment`
+//         );
+//       }
+
+//       const newDate = normalizeDateOnly(appointmentDate);
+//       const normalizedStartTime = normalizeTimeString(startTime);
+//       const normalizedEndTime = normalizeTimeString(endTime);
+
+//       const startTimeMinutes = timeStringToMinutes(normalizedStartTime);
+//       const endTimeMinutes = timeStringToMinutes(normalizedEndTime);
+
+//       if (endTimeMinutes <= startTimeMinutes) {
+//         throw new AppError(
+//           httpStatus.BAD_REQUEST,
+//           "End time must be greater than start time"
+//         );
+//       }
+
+//       await checkSlotConflict({
+//         employee: appointment.employee,
+//         appointmentDate: newDate,
+//         startTime: normalizedStartTime,
+//         endTime: normalizedEndTime,
+//         excludeAppointmentId: appointment._id,
+//       });
+
+//       appointment.rescheduledFromDate = appointment.appointmentDate;
+//       appointment.rescheduledFromStartTime = appointment.startTime;
+//       appointment.rescheduledFromEndTime = appointment.endTime;
+//       appointment.appointmentDate = newDate;
+//       appointment.startTime = normalizedStartTime;
+//       appointment.endTime = normalizedEndTime;
+//       appointment.status = "rescheduled";
+//       appointment.startedAt = null;
+//       appointment.ongoingAt = null;
+//       appointment.completedAt = null;
+//       appointment.cancelledAt = null;
+//       appointment.cancelledBy = null;
+//     }
+
+//     if (status === "cancelled") {
+//       if (
+//         ["completed", "cancelled", "started", "ongoing", "no_show"].includes(
+//           appointment.status
+//         )
+//       ) {
+//         throw new AppError(
+//           httpStatus.BAD_REQUEST,
+//           `Cannot cancel a ${appointment.status} appointment`
+//         );
+//       }
+
+//       appointment.status = "cancelled";
+//       appointment.cancelledAt = new Date();
+//       appointment.cancelledBy = req.user._id;
+//     }
+
+//     if (
+//       status &&
+//       ["started", "ongoing", "completed", "no_show", "upcoming"].includes(status)
+//     ) {
+//       throw new AppError(
+//         httpStatus.FORBIDDEN,
+//         "Only employees can perform this status update"
+//       );
+//     }
+
+//     if (typeof internalNotes === "string" || typeof aiSummary === "string") {
+//       throw new AppError(
+//         httpStatus.FORBIDDEN,
+//         "Only employees can update internal notes or AI summary"
+//       );
+//     }
+
+//     if (typeof title === "string") appointment.title = title.trim();
+//     if (typeof service === "string") appointment.service = service.trim();
+//     if (typeof location === "string") appointment.location = location.trim();
+//     if (typeof color === "string" && color.trim()) appointment.color = color.trim();
+//     if (typeof bookingNotes === "string") appointment.bookingNotes = bookingNotes.trim();
+//   }
+
+//   // EMPLOYEE ACTIONS
+//   if (isEmployee) {
+//     if (appointmentDate || startTime || endTime) {
+//       throw new AppError(
+//         httpStatus.FORBIDDEN,
+//         "Employee cannot reschedule appointment from this flow"
+//       );
+//     }
+
+//     if (status) {
+//       const allowedStatuses = [
+//         "started",
+//         "ongoing",
+//         "completed",
+//         "cancelled",
+//         "no_show",
+//         "upcoming",
+//       ];
+
+//       if (!allowedStatuses.includes(status)) {
+//         throw new AppError(httpStatus.BAD_REQUEST, "Invalid status");
+//       }
+
+//       if (status === "started") {
+//         if (!["upcoming", "rescheduled"].includes(appointment.status)) {
+//           throw new AppError(
+//             httpStatus.BAD_REQUEST,
+//             "Only booked appointment can be started"
+//           );
+//         }
+
+//         const today = new Date();
+//         today.setHours(0, 0, 0, 0);
+
+//         const appointmentDay = new Date(appointment.appointmentDate);
+//         appointmentDay.setHours(0, 0, 0, 0);
+
+//         if (appointmentDay.getTime() !== today.getTime()) {
+//           throw new AppError(
+//             httpStatus.BAD_REQUEST,
+//             "Session can only be started on appointment day"
+//           );
+//         }
+
+//         const now = new Date();
+//         const nowMinutes = now.getHours() * 60 + now.getMinutes();
+//         const scheduledStartMinutes = timeStringToMinutes(appointment.startTime);
+
+//         if (nowMinutes < scheduledStartMinutes) {
+//           throw new AppError(
+//             httpStatus.BAD_REQUEST,
+//             "Cannot start session before scheduled time"
+//           );
+//         }
+
+//         await checkActiveSessionConflict({
+//           employee: appointment.employee,
+//           excludeAppointmentId: appointment._id,
+//         });
+
+//         appointment.status = "started";
+//         appointment.startedAt = new Date();
+//         appointment.ongoingAt = null;
+//         appointment.completedAt = null;
+//         appointment.cancelledAt = null;
+//         appointment.cancelledBy = null;
+//       }
+
+//       if (status === "ongoing") {
+//         if (appointment.status !== "started") {
+//           throw new AppError(
+//             httpStatus.BAD_REQUEST,
+//             "Only started appointment can be moved to ongoing"
+//           );
+//         }
+
+//         appointment.status = "ongoing";
+//         appointment.ongoingAt = new Date();
+//       }
+
+//       if (status === "completed") {
+//         if (appointment.status !== "ongoing") {
+//           throw new AppError(
+//             httpStatus.BAD_REQUEST,
+//             "Only ongoing appointment can be completed"
+//           );
+//         }
+
+//         appointment.status = "completed";
+//         appointment.completedAt = new Date();
+//       }
+
+//       if (status === "cancelled") {
+//         if (
+//           ["completed", "cancelled", "no_show"].includes(appointment.status)
+//         ) {
+//           throw new AppError(
+//             httpStatus.BAD_REQUEST,
+//             `Cannot cancel a ${appointment.status} appointment`
+//           );
+//         }
+
+//         appointment.status = "cancelled";
+//         appointment.cancelledAt = new Date();
+//         appointment.cancelledBy = req.user._id;
+//       }
+
+//       if (status === "no_show") {
+//         if (!["upcoming", "rescheduled"].includes(appointment.status)) {
+//           throw new AppError(
+//             httpStatus.BAD_REQUEST,
+//             "Only booked appointment can be marked as no show"
+//           );
+//         }
+
+//         appointment.status = "no_show";
+//       }
+
+//       if (status === "upcoming") {
+//         throw new AppError(
+//           httpStatus.BAD_REQUEST,
+//           "Employee cannot reset appointment to upcoming"
+//         );
+//       }
+//     }
+
+//     if (typeof internalNotes === "string") {
+//       appointment.internalNotes = internalNotes.trim();
+//     }
+
+//     if (typeof aiSummary === "string") {
+//       appointment.aiSummary = aiSummary.trim();
+//     }
+//   }
+
+//   try {
+//     await appointment.save();
+//   } catch (error) {
+//     throwDuplicateSlotError(error);
+//   }
+
+//   const result = await populateAppointmentRelations(
+//     Appointment.findById(appointment._id)
+//   );
+
+//   if (canManageSchedule) {
+//     if (result.status === "cancelled") {
+//       await createNotifications({
+//         recipient: result.employee._id,
+//         sender: req.user._id,
+//         type: "appointment",
+//         title: "Appointment cancelled",
+//         body: `${req.user.name} cancelled ${buildAppointmentSlotLabel(result)}`,
+//         link: `/appointment/${result._id}`,
+//         reference: result._id,
+//         referenceModel: "Appointment",
+//         metadata: {
+//           status: result.status,
+//         },
+//       });
+//     } else if (isRescheduleRequest) {
+//       await createNotifications({
+//         recipient: result.employee._id,
+//         sender: req.user._id,
+//         type: "appointment",
+//         title: "Appointment rescheduled",
+//         body: `${req.user.name} moved the appointment to ${buildAppointmentSlotLabel(result)}`,
+//         link: `/appointment/${result._id}`,
+//         reference: result._id,
+//         referenceModel: "Appointment",
+//         metadata: {
+//           status: result.status,
+//           appointmentDate: formatLocalDate(new Date(result.appointmentDate)),
+//           startTime: result.startTime,
+//           endTime: result.endTime,
+//         },
+//       });
+//     }
+//   }
+
+//   if (isEmployee && previousStatus !== result.status && result.client?._id) {
+//     await createNotifications({
+//       recipient: result.client._id,
+//       sender: req.user._id,
+//       type: "appointment",
+//       title: `Appointment ${result.status.replace("_", " ")}`,
+//       body: `${req.user.name} updated your appointment to ${result.status} for ${buildAppointmentSlotLabel(result)}`,
+//       link: `/appointment/${result._id}`,
+//       reference: result._id,
+//       referenceModel: "Appointment",
+//       metadata: {
+//         previousStatus,
+//         status: result.status,
+//       },
+//     });
+//   }
+
+//   sendResponse(res, {
+//     statusCode: httpStatus.OK,
+//     success: true,
+//     message: "Appointment updated successfully",
+//     data: result,
+//   });
+// });
+
+
 export const updateAppointment = catchAsync(async (req, res) => {
   const { id } = req.params;
   const {
@@ -845,11 +1214,10 @@ export const updateAppointment = catchAsync(async (req, res) => {
     throw new AppError(httpStatus.NOT_FOUND, "Appointment not found");
   }
 
-  const isClient =
-    appointment.client?.toString() === req.user._id.toString();
+  const isClient = appointment.client?.toString() === req.user._id.toString();
   const isEmployee = appointment.employee.toString() === req.user._id.toString();
-  const isCreator =
-    appointment.createdBy?.toString() === req.user._id.toString();
+  const isCreator = appointment.createdBy?.toString() === req.user._id.toString();
+
   const previousStatus = appointment.status;
   const isRescheduleRequest = Boolean(appointmentDate || startTime || endTime);
   const canManageSchedule = isClient || isCreator;
@@ -861,6 +1229,7 @@ export const updateAppointment = catchAsync(async (req, res) => {
     );
   }
 
+  // CLIENT / CREATOR ACTIONS
   if (canManageSchedule) {
     if (appointmentDate || startTime || endTime) {
       if (!appointmentDate || !startTime || !endTime) {
@@ -870,11 +1239,7 @@ export const updateAppointment = catchAsync(async (req, res) => {
         );
       }
 
-      if (
-        ["completed", "cancelled", "started", "ongoing", "no_show"].includes(
-          appointment.status
-        )
-      ) {
+      if (["completed", "cancelled", "started", "no_show"].includes(appointment.status)) {
         throw new AppError(
           httpStatus.BAD_REQUEST,
           `Cannot reschedule a ${appointment.status} appointment`
@@ -885,10 +1250,10 @@ export const updateAppointment = catchAsync(async (req, res) => {
       const normalizedStartTime = normalizeTimeString(startTime);
       const normalizedEndTime = normalizeTimeString(endTime);
 
-      const startTimeMinutes = timeStringToMinutes(normalizedStartTime);
-      const endTimeMinutes = timeStringToMinutes(normalizedEndTime);
-
-      if (endTimeMinutes <= startTimeMinutes) {
+      if (
+        timeStringToMinutes(normalizedEndTime) <=
+        timeStringToMinutes(normalizedStartTime)
+      ) {
         throw new AppError(
           httpStatus.BAD_REQUEST,
           "End time must be greater than start time"
@@ -918,11 +1283,7 @@ export const updateAppointment = catchAsync(async (req, res) => {
     }
 
     if (status === "cancelled") {
-      if (
-        ["completed", "cancelled", "started", "ongoing", "no_show"].includes(
-          appointment.status
-        )
-      ) {
+      if (["completed", "cancelled", "started", "no_show"].includes(appointment.status)) {
         throw new AppError(
           httpStatus.BAD_REQUEST,
           `Cannot cancel a ${appointment.status} appointment`
@@ -934,10 +1295,7 @@ export const updateAppointment = catchAsync(async (req, res) => {
       appointment.cancelledBy = req.user._id;
     }
 
-    if (
-      status &&
-      ["started", "ongoing", "completed", "no_show", "upcoming"].includes(status)
-    ) {
+    if (status && ["started", "completed", "no_show", "upcoming"].includes(status)) {
       throw new AppError(
         httpStatus.FORBIDDEN,
         "Only employees can perform this status update"
@@ -968,24 +1326,17 @@ export const updateAppointment = catchAsync(async (req, res) => {
     }
 
     if (status) {
-      const allowedStatuses = [
-        "started",
-        "ongoing",
-        "completed",
-        "cancelled",
-        "no_show",
-        "upcoming",
-      ];
+      const allowedStatuses = ["started", "completed", "cancelled", "no_show"];
 
       if (!allowedStatuses.includes(status)) {
         throw new AppError(httpStatus.BAD_REQUEST, "Invalid status");
       }
 
       if (status === "started") {
-        if (!["upcoming", "rescheduled"].includes(appointment.status)) {
+        if (["completed", "cancelled", "no_show"].includes(appointment.status)) {
           throw new AppError(
             httpStatus.BAD_REQUEST,
-            "Only booked appointment can be started"
+            `Cannot start a ${appointment.status} appointment`
           );
         }
 
@@ -995,21 +1346,10 @@ export const updateAppointment = catchAsync(async (req, res) => {
         const appointmentDay = new Date(appointment.appointmentDate);
         appointmentDay.setHours(0, 0, 0, 0);
 
-        if (appointmentDay.getTime() !== today.getTime()) {
+        if (appointmentDay.getTime() > today.getTime()) {
           throw new AppError(
             httpStatus.BAD_REQUEST,
-            "Session can only be started on appointment day"
-          );
-        }
-
-        const now = new Date();
-        const nowMinutes = now.getHours() * 60 + now.getMinutes();
-        const scheduledStartMinutes = timeStringToMinutes(appointment.startTime);
-
-        if (nowMinutes < scheduledStartMinutes) {
-          throw new AppError(
-            httpStatus.BAD_REQUEST,
-            "Cannot start session before scheduled time"
+            "Session cannot be started before appointment day"
           );
         }
 
@@ -1019,30 +1359,18 @@ export const updateAppointment = catchAsync(async (req, res) => {
         });
 
         appointment.status = "started";
-        appointment.startedAt = new Date();
+        appointment.startedAt = appointment.startedAt || new Date();
         appointment.ongoingAt = null;
         appointment.completedAt = null;
         appointment.cancelledAt = null;
         appointment.cancelledBy = null;
       }
 
-      if (status === "ongoing") {
+      if (status === "completed") {
         if (appointment.status !== "started") {
           throw new AppError(
             httpStatus.BAD_REQUEST,
-            "Only started appointment can be moved to ongoing"
-          );
-        }
-
-        appointment.status = "ongoing";
-        appointment.ongoingAt = new Date();
-      }
-
-      if (status === "completed") {
-        if (appointment.status !== "ongoing") {
-          throw new AppError(
-            httpStatus.BAD_REQUEST,
-            "Only ongoing appointment can be completed"
+            "Only started appointment can be completed"
           );
         }
 
@@ -1051,9 +1379,7 @@ export const updateAppointment = catchAsync(async (req, res) => {
       }
 
       if (status === "cancelled") {
-        if (
-          ["completed", "cancelled", "no_show"].includes(appointment.status)
-        ) {
+        if (["completed", "cancelled", "no_show"].includes(appointment.status)) {
           throw new AppError(
             httpStatus.BAD_REQUEST,
             `Cannot cancel a ${appointment.status} appointment`
@@ -1074,13 +1400,6 @@ export const updateAppointment = catchAsync(async (req, res) => {
         }
 
         appointment.status = "no_show";
-      }
-
-      if (status === "upcoming") {
-        throw new AppError(
-          httpStatus.BAD_REQUEST,
-          "Employee cannot reset appointment to upcoming"
-        );
       }
     }
 

@@ -311,14 +311,81 @@ export const getAttendanceData = catchAsync(async (req, res) => {
   });
 });
 
+// export const getAllAttendanceRecords = catchAsync(async (req, res) => {
+//   const userId = req.user?._id;
+
+//   if (!userId) {
+//     throw new AppError(httpStatus.UNAUTHORIZED, "User not authenticated");
+//   }
+
+//   const records = await Attendance.find({ userId }).sort({ date: -1 });
+
+//   const formatWorkedTime = (minutes) => {
+//     const hours = Math.floor(minutes / 60);
+//     const remainingMinutes = minutes % 60;
+
+//     if (hours > 0 && remainingMinutes > 0) {
+//       return `${hours} hour ${remainingMinutes} min`;
+//     }
+
+//     if (hours > 0) {
+//       return `${hours} hour`;
+//     }
+
+//     return `${remainingMinutes} min`;
+//   };
+
+//   const formattedRecords = records.map((record) => {
+//     const obj = record.toObject();
+
+//     return {
+//       _id: obj._id,
+//       userId: obj.userId,
+//       date: obj.date,
+//       checkInTime: obj.checkInTime,
+//       checkOutTime: obj.checkOutTime,
+//       totalWorkedTime: formatWorkedTime(obj.totalWorkedMinutes || 0),
+//       isActiveSession: obj.isActiveSession,
+//       createdAt: obj.createdAt,
+//       updatedAt: obj.updatedAt,
+//       __v: obj.__v,
+//     };
+//   });
+
+//   sendResponse(res, {
+//     statusCode: httpStatus.OK,
+//     success: true,
+//     message: "All attendance records fetched",
+//     data: formattedRecords,
+//   });
+// });
+
+
 export const getAllAttendanceRecords = catchAsync(async (req, res) => {
   const userId = req.user?._id;
+  const { month, year } = req.query;
 
   if (!userId) {
     throw new AppError(httpStatus.UNAUTHORIZED, "User not authenticated");
   }
 
-  const records = await Attendance.find({ userId }).sort({ date: -1 });
+  if (!month || !year) {
+    throw new AppError(httpStatus.BAD_REQUEST, "month and year are required");
+  }
+
+  const monthNum = Number(month);
+  const yearNum = Number(year);
+
+  if (
+    Number.isNaN(monthNum) ||
+    Number.isNaN(yearNum) ||
+    monthNum < 1 ||
+    monthNum > 12
+  ) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid month or year");
+  }
+
+  const pad = (value) => String(value).padStart(2, "0");
 
   const formatWorkedTime = (minutes) => {
     const hours = Math.floor(minutes / 60);
@@ -328,35 +395,116 @@ export const getAllAttendanceRecords = catchAsync(async (req, res) => {
       return `${hours} hour ${remainingMinutes} min`;
     }
 
-    if (hours > 0) {
-      return `${hours} hour`;
-    }
+    if (hours > 0) return `${hours} hour`;
 
     return `${remainingMinutes} min`;
   };
 
-  const formattedRecords = records.map((record) => {
-    const obj = record.toObject();
+  const formatTime = (dateValue) => {
+    if (!dateValue) return null;
 
-    return {
-      _id: obj._id,
-      userId: obj.userId,
-      date: obj.date,
-      checkInTime: obj.checkInTime,
-      checkOutTime: obj.checkOutTime,
-      totalWorkedTime: formatWorkedTime(obj.totalWorkedMinutes || 0),
-      isActiveSession: obj.isActiveSession,
-      createdAt: obj.createdAt,
-      updatedAt: obj.updatedAt,
-      __v: obj.__v,
-    };
+    return new Date(dateValue).toLocaleTimeString("en-US", {
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    });
+  };
+
+  const totalDays = new Date(yearNum, monthNum, 0).getDate();
+
+  const records = await Attendance.find({
+    userId,
+    date: {
+      $gte: `${yearNum}-${pad(monthNum)}-01`,
+      $lte: `${yearNum}-${pad(monthNum)}-${pad(totalDays)}`,
+    },
+  }).sort({ date: -1 });
+
+  const attendanceMap = {};
+
+  records.forEach((record) => {
+    attendanceMap[record.date] = record;
   });
+
+  const summary = {
+    present: 0,
+    absent: 0,
+    late: 0,
+    holiday: 0,
+  };
+
+  const days = [];
+
+  for (let day = 1; day <= totalDays; day++) {
+    const dateKey = `${yearNum}-${pad(monthNum)}-${pad(day)}`;
+    const currentDate = new Date(yearNum, monthNum - 1, day);
+    const dayOfWeek = currentDate.getDay();
+
+    const isHoliday = dayOfWeek === 5 || dayOfWeek === 6; // Friday/Saturday
+    const record = attendanceMap[dateKey];
+
+    let status = "absent";
+
+    if (isHoliday && !record) {
+      status = "holiday";
+    } else if (record?.checkInTime) {
+      const checkIn = new Date(record.checkInTime);
+      const officeStart = new Date(checkIn);
+      officeStart.setHours(8, 0, 0, 0);
+
+      status = checkIn > officeStart ? "late" : "present";
+    }
+
+    summary[status] += 1;
+
+    days.push({
+      date: dateKey,
+      day,
+      status,
+      checkInTime: record?.checkInTime || null,
+      checkOutTime: record?.checkOutTime || null,
+      totalWorkedTime: formatWorkedTime(record?.totalWorkedMinutes || 0),
+      totalBreakTime: formatWorkedTime(record?.totalBreakMinutes || 0),
+      isActiveSession: record?.isActiveSession || false,
+      isOnBreak: record?.isOnBreak || false,
+    });
+  }
+
+  const activitySummary = records.map((record) => ({
+    _id: record._id,
+    date: record.date,
+    day: new Date(record.date).toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    }),
+    checkIn: {
+      label: "Check in",
+      time: formatTime(record.checkInTime),
+      rawTime: record.checkInTime,
+    },
+    checkOut: {
+      label: "Check Out",
+      time: formatTime(record.checkOutTime),
+      rawTime: record.checkOutTime,
+    },
+    totalWorkedTime: formatWorkedTime(record.totalWorkedMinutes || 0),
+    totalBreakTime: formatWorkedTime(record.totalBreakMinutes || 0),
+    isActiveSession: record.isActiveSession,
+    isOnBreak: record.isOnBreak,
+  }));
 
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: "All attendance records fetched",
-    data: formattedRecords,
+    message: "Attendance records fetched successfully",
+    data: {
+      month: monthNum,
+      year: yearNum,
+      summary,
+      days,
+      activitySummary,
+    },
   });
 });
 
