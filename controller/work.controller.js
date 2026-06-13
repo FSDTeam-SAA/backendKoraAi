@@ -601,7 +601,12 @@ export const getAllAttendanceRecords = catchAsync(async (req, res) => {
       status = checkIn > officeStart ? "late" : "present";
     }
 
-    summary[status] += 1;
+    if (status === "late") {
+      summary.present += 1;
+      summary.late += 1;
+    } else {
+      summary[status] += 1;
+    }
 
     days.push({
       date: dateKey,
