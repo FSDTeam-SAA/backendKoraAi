@@ -12,6 +12,36 @@ import AppError from "../errors/AppError.js";
 import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/sendResponse.js";
 
+export const createBusinessOwner = catchAsync(async (req, res) => {
+  const { name, email, password, phoneNumber } = req.body;
+
+  if (!name || !email || !password || !phoneNumber) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Name, email, password, and phone number are required");
+  }
+
+  const normalizedEmail = email.toLowerCase().trim();
+  const exists = await User.findOne({ email: normalizedEmail });
+  if (exists) {
+    throw new AppError(httpStatus.CONFLICT, "Email already exists");
+  }
+
+  const owner = await User.create({
+    name: name.trim(),
+    email: normalizedEmail,
+    password,
+    phoneNumber: phoneNumber.trim(),
+    role: "business_owner",
+    verificationInfo: { verified: true },
+  });
+
+  sendResponse(res, {
+    statusCode: httpStatus.CREATED,
+    success: true,
+    message: "Business owner created successfully",
+    data: owner,
+  });
+});
+
 export const getDashboardStats = catchAsync(async (req, res) => {
   // Calculate month start date
   const currentDate = new Date();
@@ -164,6 +194,40 @@ export const getUserById = catchAsync(async (req, res) => {
     success: true,
     message: "User fetched successfully",
     data: user
+  });
+});
+
+export const updateUser = catchAsync(async (req, res) => {
+  const { id } = req.params;
+  const { name, email, phoneNumber } = req.body;
+
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid user ID");
+  }
+
+  const user = await User.findById(id);
+  if (!user) {
+    throw new AppError(httpStatus.NOT_FOUND, "User not found");
+  }
+
+  if (email && email.toLowerCase().trim() !== user.email) {
+    const existing = await User.findOne({ email: email.toLowerCase().trim(), _id: { $ne: id } });
+    if (existing) {
+      throw new AppError(httpStatus.CONFLICT, "Email already exists");
+    }
+    user.email = email.toLowerCase().trim();
+  }
+
+  if (name !== undefined) user.name = name.trim();
+  if (phoneNumber !== undefined) user.phoneNumber = phoneNumber.trim();
+
+  await user.save();
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "User updated successfully",
+    data: user,
   });
 });
 

@@ -1,8 +1,10 @@
 import express from "express";
 import {
+  createBusinessOwner,
   getDashboardStats,
   getAllUsers,
   getUserById,
+  updateUser,
   updateUserRole,
   suspendUser,
   deleteUser,
@@ -17,8 +19,10 @@ const router = express.Router();
 router.use(protect);
 
 router.get("/dashboard", getDashboardStats);
+router.post("/users", createBusinessOwner);
 router.get("/users", getAllUsers);
 router.get("/users/:id", getUserById);
+router.put("/users/:id", updateUser);
 router.patch("/users/:id/role", updateUserRole);
 router.patch("/users/:id/suspend", suspendUser);
 router.delete("/users/:id", deleteUser);
