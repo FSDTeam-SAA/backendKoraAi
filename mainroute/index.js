@@ -11,6 +11,7 @@ import folderRoute from "../route/folder.route.js";
 import appointmentRoute from "../route/appointment.route.js";
 import notificationRoute from "../route/notification.route.js";
 import aiDataRoutes from "../route/aidatastore.route.js";
+import contactRoutes from "../route/contact.route.js";
 
 
 import adminRoute          from "../route/admin.route.js";
@@ -80,5 +81,6 @@ router.use("/kora-go",         koraGoRoute);
 router.use("/kora-assistant",  koraAssistantRoute);
 router.use("/services",        serviceRoute);
 router.use("/subscription",    subscriptionRoute);
+router.use("/contacts", contactRoutes);
 
 export default router;

@@ -21,7 +21,7 @@ const userSchema = new Schema(
 
     businessName: {
       type: String,
-      required: true,
+      required: false,
       trim: true,
 },
 
