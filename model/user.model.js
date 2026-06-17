@@ -19,6 +19,12 @@ const userSchema = new Schema(
       trim: true,
     },
 
+    businessName: {
+      type: String,
+      required: true,
+      trim: true,
+},
+
     password: {
       type: String,
       required: true,

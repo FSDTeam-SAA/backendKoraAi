@@ -106,6 +106,55 @@ export const register = catchAsync(async (req, res) => {
   });
 });
 
+
+
+export const registerBusinessOwner = catchAsync(async (req, res) => {
+  const { name, businessName, email, password, confirmPassword } = req.body;
+
+  if (!name || !businessName || !email || !password || !confirmPassword) {
+    throw new AppError(httpStatus.BAD_REQUEST, "All fields required");
+  }
+
+  if (password !== confirmPassword) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Passwords do not match");
+  }
+
+  const exists = await User.findOne({
+    email: email.toLowerCase().trim(),
+  });
+
+  if (exists) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Email already exists");
+  }
+
+  const user = await User.create({
+    name: name.trim(),
+    businessName: businessName.trim(),
+    email: email.toLowerCase().trim(),
+    password,
+    phoneNumber: "",
+    role: "business_owner",
+  });
+
+  const otp = generateOTP();
+
+  user.setOTP(otp);
+  await user.save();
+
+  await sendEmail(user.email, "Email Verification OTP", `Your OTP is ${otp}`);
+
+  sendResponse(res, {
+    statusCode: httpStatus.CREATED,
+    success: true,
+    message: "Business owner registered successfully. Verify OTP sent to email.",
+    data: {
+      email: user.email,
+      role: user.role,
+      otp, // dev only
+    },
+  });
+});
+
 export const verifyEmail = catchAsync(async (req, res) => {
   const { email, otp } = req.body;
 

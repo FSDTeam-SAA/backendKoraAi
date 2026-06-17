@@ -1,6 +1,7 @@
 import express from "express";
 import {
   register,
+  registerBusinessOwner,
   login,
   verifyEmail,
   forgetPassword,
@@ -32,5 +33,6 @@ router.post(
   protect,
   addBusinessOwnerBySalePartner
 );
+router.post("/register-business-owner", registerBusinessOwner);
 
 export default router;
