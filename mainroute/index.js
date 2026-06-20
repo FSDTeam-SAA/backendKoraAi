@@ -39,6 +39,7 @@ import koraGoRoute         from "../route/koraGo.route.js";
 import koraAssistantRoute  from "../route/koraAssistant.route.js";
 import serviceRoute        from "../route/service.route.js";
 import subscriptionRoute   from "../route/subscription.route.js";
+import notifyRoute   from "../route/notify.route.js";
 
 
 
@@ -82,5 +83,6 @@ router.use("/kora-assistant",  koraAssistantRoute);
 router.use("/services",        serviceRoute);
 router.use("/subscription",    subscriptionRoute);
 router.use("/contacts", contactRoutes);
+router.use("/notify", notifyRoute);
 
 export default router;
