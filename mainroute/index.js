@@ -43,6 +43,7 @@ import notifyRoute   from "../route/notify.route.js";
 
 
 
+
 const router = express.Router();
 
 router.use("/auth", authRoute);
@@ -84,5 +85,6 @@ router.use("/services",        serviceRoute);
 router.use("/subscription",    subscriptionRoute);
 router.use("/contacts", contactRoutes);
 router.use("/notify", notifyRoute);
+
 
 export default router;
