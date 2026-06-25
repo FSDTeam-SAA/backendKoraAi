@@ -593,6 +593,212 @@ export const createAppointment = catchAsync(async (req, res) => {
 
 //getAllAppointments
 
+// export const getAppointments = catchAsync(async (req, res) => {
+//   const {
+//     status = "all",
+//     date,
+//     startDate,
+//     endDate,
+//     limit,
+//     includeCalendar = "true",
+//   } = req.query;
+
+//   const query = {};
+
+//   if (req.user.role === "user") {
+//     query.client = req.user._id;
+//   } else if (req.user.role === "employee") {
+//     query.employee = req.user._id;
+//   } else if (req.user.role === "business_owner") {
+//     const ownerEmployeeIds = await getOwnerEmployeeIds(req.user._id);
+//     query.$or = [
+//       { createdBy: req.user._id },
+//       { employee: { $in: ownerEmployeeIds } },
+//     ];
+//   } else if (req.user.role === "sale_partner") {
+//     const partnerCustomerIds = (
+//       await Customer.find({ partner_id: req.user._id }).select("_id")
+//     ).map((item) => item._id);
+
+//     query.$or = [
+//       { createdBy: req.user._id },
+//       { customer: { $in: partnerCustomerIds } },
+//     ];
+//   }
+
+//   if (status !== "all") {
+//     query.status = status;
+//   }
+
+//   let rangeStart = null;
+//   let rangeEnd = null;
+
+//   if (startDate && endDate) {
+//     rangeStart = new Date(startDate);
+//     rangeStart.setHours(0, 0, 0, 0);
+
+//     rangeEnd = new Date(endDate);
+//     rangeEnd.setHours(23, 59, 59, 999);
+
+//     query.appointmentDate = {
+//       $gte: rangeStart,
+//       $lte: rangeEnd,
+//     };
+//   } else if (date) {
+//     const { start, end } = getDayRange(date);
+
+//     rangeStart = start;
+//     rangeEnd = end;
+
+//     query.appointmentDate = {
+//       $gte: start,
+//       $lte: end,
+//     };
+//   }
+
+//   if (status === "upcoming") {
+//     const today = new Date();
+//     today.setHours(0, 0, 0, 0);
+
+//     query.appointmentDate = {
+//       ...(query.appointmentDate || {}),
+//       $gte: today,
+//     };
+
+//     if (!rangeStart || rangeStart < today) {
+//       rangeStart = today;
+//     }
+//   }
+
+//   let appointmentsQuery = Appointment.find(query).sort({
+//     appointmentDate: 1,
+//     startTime: 1,
+//   });
+
+//   appointmentsQuery = populateAppointmentRelations(appointmentsQuery);
+
+//   if (limit) {
+//     appointmentsQuery = appointmentsQuery.limit(Number(limit));
+//   }
+
+//   const appointments = await appointmentsQuery;
+
+//   let calendarItems = [];
+
+//   if (includeCalendar === "true" && rangeStart && rangeEnd) {
+//     const appointmentItems = appointments.map((item) => ({
+//       type: "appointment",
+//       date: formatLocalDate(new Date(item.appointmentDate)),
+//       day: new Date(item.appointmentDate).getDate(),
+//       color: "#8b5cf6",
+//       title: item.title || "Appointment",
+//       startTime: item.startTime,
+//       endTime: item.endTime,
+//       status: item.status,
+//       data: item,
+//     }));
+
+//     const attendanceDateStart = formatLocalDate(rangeStart);
+//     const attendanceDateEnd = formatLocalDate(rangeEnd);
+
+//     const attendanceQuery = {
+//       date: {
+//         $gte: attendanceDateStart,
+//         $lte: attendanceDateEnd,
+//       },
+//       $or: [
+//         { isOnBreak: true },
+//         { totalBreakMinutes: { $gt: 0 } },
+//       ],
+//     };
+
+//     const leaveQuery = {
+//       status: { $in: ["Pending", "Approved"] },
+//       startDate: { $lte: rangeEnd },
+//       endDate: { $gte: rangeStart },
+//     };
+
+//     if (req.user.role === "employee" || req.user.role === "user") {
+//       attendanceQuery.userId = req.user._id;
+//       leaveQuery.user = req.user._id;
+//     } else if (req.user.role === "business_owner") {
+//       const ownerEmployeeIds = await getOwnerEmployeeIds(req.user._id);
+//       attendanceQuery.userId = { $in: ownerEmployeeIds };
+//       leaveQuery.user = { $in: ownerEmployeeIds };
+//     }
+
+//     const breakRecords = await Attendance.find(attendanceQuery);
+
+//     const breakItems = breakRecords.map((item) => ({
+//       type: "break",
+//       date: item.date,
+//       day: Number(item.date.split("-")[2]),
+//       color: "#f59e0b",
+//       title: "Break",
+//       isOnBreak: item.isOnBreak,
+//       breakStartTime: item.breakStartTime || null,
+//       totalBreakMinutes: item.totalBreakMinutes || 0,
+//       data: item,
+//     }));
+
+//     const leaves = await Leave.find(leaveQuery);
+
+//     const leaveItems = [];
+
+//     leaves.forEach((leave) => {
+//       const leaveStart = new Date(leave.startDate);
+//       leaveStart.setHours(0, 0, 0, 0);
+
+//       const leaveEnd = new Date(leave.endDate);
+//       leaveEnd.setHours(0, 0, 0, 0);
+
+//       const loopStart = leaveStart < rangeStart ? rangeStart : leaveStart;
+//       const loopEnd = leaveEnd > rangeEnd ? rangeEnd : leaveEnd;
+
+//       for (
+//         let d = new Date(loopStart);
+//         d <= loopEnd;
+//         d.setDate(d.getDate() + 1)
+//       ) {
+//         leaveItems.push({
+//           type: "leave",
+//           date: formatLocalDate(new Date(d)),
+//           day: d.getDate(),
+//           color: "#ef4444",
+//           title: leave.leaveType || "Leave",
+//           status: leave.status,
+//           leaveType: leave.leaveType,
+//           reason: leave.reason,
+//           data: leave,
+//         });
+//       }
+//     });
+
+//     calendarItems = [
+//       ...appointmentItems,
+//       ...breakItems,
+//       ...leaveItems,
+//     ].sort((a, b) => {
+//       if (a.date === b.date) {
+//         return a.type.localeCompare(b.type);
+//       }
+
+//       return new Date(a.date) - new Date(b.date);
+//     });
+//   }
+
+//   sendResponse(res, {
+//     statusCode: httpStatus.OK,
+//     success: true,
+//     message: "Appointments retrieved successfully",
+//     data: {
+//       appointments,
+//       calendarItems,
+//     },
+//   });
+// });
+
+
 export const getAppointments = catchAsync(async (req, res) => {
   const {
     status = "all",
@@ -626,7 +832,9 @@ export const getAppointments = catchAsync(async (req, res) => {
     ];
   }
 
-  if (status !== "all") {
+  if (status === "upcoming") {
+    query.status = { $in: ["upcoming", "rescheduled"] };
+  } else if (status !== "all") {
     query.status = status;
   }
 
@@ -681,7 +889,25 @@ export const getAppointments = catchAsync(async (req, res) => {
     appointmentsQuery = appointmentsQuery.limit(Number(limit));
   }
 
-  const appointments = await appointmentsQuery;
+  let appointments = await appointmentsQuery;
+
+  // remove expired appointments from upcoming
+  if (status === "upcoming") {
+    const now = new Date();
+
+    appointments = appointments.filter((item) => {
+      const appointmentDate = new Date(item.appointmentDate);
+
+      const [endHour, endMinute] = normalizeTimeString(item.endTime)
+        .split(":")
+        .map(Number);
+
+      const appointmentEndDateTime = new Date(appointmentDate);
+      appointmentEndDateTime.setHours(endHour, endMinute, 0, 0);
+
+      return appointmentEndDateTime > now;
+    });
+  }
 
   let calendarItems = [];
 
@@ -706,10 +932,7 @@ export const getAppointments = catchAsync(async (req, res) => {
         $gte: attendanceDateStart,
         $lte: attendanceDateEnd,
       },
-      $or: [
-        { isOnBreak: true },
-        { totalBreakMinutes: { $gt: 0 } },
-      ],
+      $or: [{ isOnBreak: true }, { totalBreakMinutes: { $gt: 0 } }],
     };
 
     const leaveQuery = {
@@ -797,6 +1020,7 @@ export const getAppointments = catchAsync(async (req, res) => {
     },
   });
 });
+
 
 // =========================
 // USER + EMPLOYEE: GET SINGLE APPOINTMENT
