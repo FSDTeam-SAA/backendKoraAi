@@ -57,7 +57,9 @@ export const getDashboardStats = catchAsync(async (req, res) => {
     monthlyRevenueAgg,
     conversionData,
     topPartners,
-    recentActivity
+    recentActivity,
+    leadsFunnelAgg,
+    revenueTrendAgg
   ] = await Promise.all([
     Customer.countDocuments(),
     Customer.countDocuments({ status: "active" }),
@@ -96,7 +98,44 @@ export const getDashboardStats = catchAsync(async (req, res) => {
     Activity.find()
       .sort({ createdAt: -1 })
       .limit(10)
-      .populate("user_id", "name role profileImage")
+      .populate("user_id", "name role profileImage"),
+    Lead.aggregate([
+      {
+        $group: {
+          _id: null,
+          total: { $sum: 1 },
+          contacted: {
+            $sum: {
+              $cond: [{ $in: ["$status", ["contacted", "qualified", "proposal", "won"]] }, 1, 0]
+            }
+          },
+          interested: {
+            $sum: {
+              $cond: [{ $in: ["$status", ["qualified", "proposal", "won"]] }, 1, 0]
+            }
+          },
+          closed: {
+            $sum: { $cond: [{ $eq: ["$status", "won"] }, 1, 0] }
+          }
+        }
+      }
+    ]),
+    Deal.aggregate([
+      {
+        $match: {
+          status: "won",
+          closedAt: { $gte: monthStart }
+        }
+      },
+      {
+        $group: {
+          _id: { $week: "$closedAt" },
+          weekStart: { $min: "$closedAt" },
+          total: { $sum: "$amount" }
+        }
+      },
+      { $sort: { weekStart: 1 } }
+    ])
   ]);
 
   // Calculate conversion rate
@@ -110,6 +149,21 @@ export const getDashboardStats = catchAsync(async (req, res) => {
   const totalRevenue = totalRevenueAgg[0]?.total || 0;
   const monthlyRevenue = monthlyRevenueAgg[0]?.total || 0;
 
+  // Leads funnel
+  const funnel = leadsFunnelAgg[0] || { total: 0, contacted: 0, interested: 0, closed: 0 };
+  const leadsFunnel = {
+    total: funnel.total || 0,
+    contacted: funnel.contacted || 0,
+    interested: funnel.interested || 0,
+    closed: funnel.closed || 0
+  };
+
+  // Revenue trend (weekly, current month)
+  const revenueTrend = revenueTrendAgg.map((week) => ({
+    label: week.weekStart,
+    total: week.total
+  }));
+
   // Prepare response data
   const dashboardStats = {
     totalCustomers,
@@ -120,7 +174,9 @@ export const getDashboardStats = catchAsync(async (req, res) => {
     monthlyRevenue,
     conversionRate,
     topPartners,
-    recentActivity
+    recentActivity,
+    leadsFunnel,
+    revenueTrend
   };
 
   // Send success response
