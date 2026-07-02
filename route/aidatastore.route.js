@@ -1,8 +1,10 @@
 import express from "express";
-import { createAiData, } from "../controller/aidatastore.controller.js";
+import {
+  createAiData,
+  getAiData,
+  deleteAiData,
+} from "../controller/aidatastore.controller.js";
 import { protect } from "../middleware/auth.middleware.js";
-import { getAiData } from "../controller/aidatastore.controller.js";
-import { deleteAiData } from "../controller/aidatastore.controller.js";
 
 const router = express.Router();
 
