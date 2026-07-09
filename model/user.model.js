@@ -25,6 +25,72 @@ const userSchema = new Schema(
       trim: true,
 },
 
+    businessEmail: {
+      type: String,
+      required: false,
+      lowercase: true,
+      trim: true,
+    },
+
+    businessAddress: {
+      type: String,
+      required: false,
+      trim: true,
+    },
+
+    website: {
+      type: String,
+      required: false,
+      trim: true,
+    },
+
+    timezone: {
+      type: String,
+      required: false,
+      trim: true,
+    },
+
+    jobTitle: {
+      type: String,
+      required: false,
+      trim: true,
+    },
+
+    bio: {
+      type: String,
+      required: false,
+      trim: true,
+    },
+
+    settings: {
+      interface: {
+        theme: { type: String, default: "Dark" },
+        sidebarStyle: { type: String, default: "Expanded" },
+        dateFormat: { type: String, default: "DD.MM.YYYY" },
+        numberFormat: { type: String, default: "1.234,56 (DE)" },
+      },
+      business: {
+        industry: { type: String, default: "Software & Technology" },
+        workingHours: { type: String, default: "Mon - Fri, 09:00 - 18:00" },
+        defaultCurrency: { type: String, default: "Euro (EUR)" },
+        defaultAppointmentDuration: { type: String, default: "60 minutes" },
+        defaultLanguage: { type: String, default: "English (EN)" },
+        aiContext: { type: String, default: "" },
+      },
+      notifications: {
+        email: { type: Boolean, default: true },
+        push: { type: Boolean, default: true },
+        sms: { type: Boolean, default: false },
+        browser: { type: Boolean, default: true },
+      },
+      ai: {
+        name: { type: String, default: "Kora" },
+        language: { type: String, default: "English (US)" },
+        tone: { type: String, default: "Professional" },
+        responseLength: { type: String, default: "Balanced" },
+      },
+    },
+
     password: {
       type: String,
       required: true,

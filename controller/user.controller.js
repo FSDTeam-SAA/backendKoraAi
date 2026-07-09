@@ -17,6 +17,16 @@ const allowedServices = [
   "Insurance Repair",
 ];
 
+const parseSettingsPayload = (settings) => {
+  if (!settings) return null;
+  if (typeof settings === "object") return settings;
+  try {
+    return JSON.parse(settings);
+  } catch {
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid settings payload");
+  }
+};
+
 export const getProfile = catchAsync(async (req, res) => {
   const user = await User.findById(req.user?._id).select(
     "-password -refreshToken -otp -resetPasswordOtp"
@@ -38,7 +48,12 @@ export const getProfile = catchAsync(async (req, res) => {
       profileImage: user.profileImage || { public_id: "", url: "" },
       jobTitle: user.jobTitle || "",
       businessName: user.businessName || "",
+      businessEmail: user.businessEmail || "",
+      businessAddress: user.businessAddress || "",
+      website: user.website || "",
+      timezone: user.timezone || "",
       bio: user.bio || "",
+      settings: user.settings || {},
       role: user.role,
       isEmailVerified: user.isEmailVerified,
       createdAt: user.createdAt,
@@ -48,7 +63,19 @@ export const getProfile = catchAsync(async (req, res) => {
 });
 
 export const updateProfile = catchAsync(async (req, res) => {
-  const { name, phoneNumber, jobTitle, businessName, bio } = req.body;
+  const {
+    name,
+    email,
+    phoneNumber,
+    jobTitle,
+    businessName,
+    businessEmail,
+    businessAddress,
+    website,
+    timezone,
+    bio,
+    settings,
+  } = req.body;
 
   const user = await User.findById(req.user?._id);
 
@@ -60,6 +87,19 @@ export const updateProfile = catchAsync(async (req, res) => {
     const trimmed = String(name).trim();
     if (!trimmed) throw new AppError(httpStatus.BAD_REQUEST, "Name cannot be empty");
     user.name = trimmed;
+  }
+
+  if (email !== undefined && email !== null) {
+    const trimmedEmail = String(email).trim().toLowerCase();
+    if (!trimmedEmail) throw new AppError(httpStatus.BAD_REQUEST, "Email cannot be empty");
+    const existingEmailUser = await User.findOne({
+      email: trimmedEmail,
+      _id: { $ne: user._id },
+    });
+    if (existingEmailUser) {
+      throw new AppError(httpStatus.CONFLICT, "Email is already in use");
+    }
+    user.email = trimmedEmail;
   }
 
   if (phoneNumber !== undefined && phoneNumber !== null) {
@@ -74,8 +114,32 @@ export const updateProfile = catchAsync(async (req, res) => {
     user.businessName = String(businessName).trim();
   }
 
+  if (businessEmail !== undefined && businessEmail !== null) {
+    user.businessEmail = String(businessEmail).trim().toLowerCase();
+  }
+
+  if (businessAddress !== undefined && businessAddress !== null) {
+    user.businessAddress = String(businessAddress).trim();
+  }
+
+  if (website !== undefined && website !== null) {
+    user.website = String(website).trim();
+  }
+
+  if (timezone !== undefined && timezone !== null) {
+    user.timezone = String(timezone).trim();
+  }
+
   if (bio !== undefined && bio !== null) {
     user.bio = String(bio).trim();
+  }
+
+  const parsedSettings = parseSettingsPayload(settings);
+  if (parsedSettings) {
+    user.settings = {
+      ...(user.settings?.toObject ? user.settings.toObject() : user.settings || {}),
+      ...parsedSettings,
+    };
   }
 
   if (req.file) {
@@ -100,7 +164,12 @@ export const updateProfile = catchAsync(async (req, res) => {
       profileImage: user.profileImage || { public_id: "", url: "" },
       jobTitle: user.jobTitle || "",
       businessName: user.businessName || "",
+      businessEmail: user.businessEmail || "",
+      businessAddress: user.businessAddress || "",
+      website: user.website || "",
+      timezone: user.timezone || "",
       bio: user.bio || "",
+      settings: user.settings || {},
       role: user.role,
       isEmailVerified: user.isEmailVerified,
       createdAt: user.createdAt,
