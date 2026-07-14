@@ -2,7 +2,8 @@ import express from "express";
 import {
   getMyChats,
   // getDirectChat,
-  openConversation
+  openConversation,
+  getRecentConversations
 } from "../controller/chat.controller.js";
 import { protect } from "../middleware/auth.middleware.js";
 
@@ -13,5 +14,6 @@ router.get("/", protect, getMyChats);
 // router.get("/direct/:id", protect, getDirectChat);
 
 router.post("/open-conversation", protect, openConversation);
+router.get("/recent-conversations", protect, getRecentConversations);
 
 export default router;

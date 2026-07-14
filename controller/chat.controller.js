@@ -357,3 +357,36 @@ export const getMyChats = catchAsync(async (req, res) => {
 //     data: formattedChat,
 //   });
 // });
+
+
+
+export const getRecentConversations = catchAsync(async (req, res) => {
+  const limit = Math.min(parseInt(req.query.limit, 10) || 10, 50);
+
+  const chats = await Chat.find({
+    participants: req.user._id,
+    archivedBy: { $ne: req.user._id },
+    lastMessageAt: { $ne: null }, // only chats that actually have a message
+  })
+    .populate("participants", "name email profileImage")
+    .populate({
+      path: "lastMessage",
+      populate: {
+        path: "sender",
+        select: "name email profileImage",
+      },
+    })
+    .sort({ lastMessageAt: -1 })
+    .limit(limit);
+
+  const formattedChats = chats.map((chat) =>
+    formatDirectChat(chat, req.user._id)
+  );
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Recent conversations retrieved successfully",
+    data: formattedChats,
+  });
+});
