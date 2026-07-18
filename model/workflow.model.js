@@ -18,6 +18,10 @@ const workflowSchema = new Schema(
       type: String,
 
       enum: [
+        "important",
+        "customers",
+        "sales",
+        "security",
         "partner_management",
         "customer_management",
         "sales_control",
@@ -32,20 +36,47 @@ const workflowSchema = new Schema(
     admin_id: {
       type: Schema.Types.ObjectId,
       ref: "User",
-      required: true,
+      default: null,
+    },
+
+    workflow_type: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+
+    created_by: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    assigned_to: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    priority: {
+      type: String,
+      enum: ["urgent", "high", "medium", "low"],
+      default: "medium",
     },
 
     status: {
       type: String,
 
       enum: [
+        "open",
         "pending",
         "in_progress",
+        "waiting",
         "completed",
+        "cancelled",
         "failed",
       ],
 
-      default: "pending",
+      default: "open",
     },
 
     executedAt: {
@@ -62,6 +93,27 @@ const workflowSchema = new Schema(
     payload: {
       type: Schema.Types.Mixed,
       default: {},
+    },
+
+    steps: {
+      type: [
+        {
+          step_number: Number,
+          step_name: String,
+          completed: { type: Boolean, default: false },
+        },
+      ],
+      default: [],
+    },
+
+    activities: {
+      type: [
+        {
+          action: String,
+          timestamp: { type: Date, default: Date.now },
+        },
+      ],
+      default: [],
     },
 
     result: {
