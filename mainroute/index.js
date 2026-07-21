@@ -40,6 +40,7 @@ import koraAssistantRoute  from "../route/koraAssistant.route.js";
 import serviceRoute        from "../route/service.route.js";
 import subscriptionRoute   from "../route/subscription.route.js";
 import notifyRoute   from "../route/notify.route.js";
+import emailProviderRoute from "../route/emailProvider.route.js";
 
 
 
@@ -69,6 +70,7 @@ router.use("/employees",       employeeRoute);
 router.use("/appointments",    appointmentRoute);
 router.use("/free-slots",      freeSlotRoute);
 router.use("/calendar",        calendarRoute);
+router.use("/",                emailProviderRoute);
 router.use("/inbox",           inboxRoute);
 router.use("/notifications",   notificationRoute);
 router.use("/accounting",      accountingRoute);
@@ -85,6 +87,7 @@ router.use("/services",        serviceRoute);
 router.use("/subscription",    subscriptionRoute);
 router.use("/contacts", contactRoutes);
 router.use("/notify", notifyRoute);
+router.use("/chat-inbox", inboxRoute);
 
 
 export default router;

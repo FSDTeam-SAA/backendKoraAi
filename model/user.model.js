@@ -152,6 +152,36 @@ businessOwnerId: {
       default: "",
     },
 
+    emailProviders: [
+      {
+        provider: {
+          type: String,
+          enum: ["gmail", "outlook"],
+          required: true,
+        },
+        providerEmail: {
+          type: String,
+          lowercase: true,
+          trim: true,
+          default: "",
+        },
+        encryptedTokensJson: {
+          type: String,
+          default: "",
+          select: false,
+        },
+        scopes: [{ type: String }],
+        connectedAt: {
+          type: Date,
+          default: Date.now,
+        },
+        updatedAt: {
+          type: Date,
+          default: Date.now,
+        },
+      },
+    ],
+
     // Email verification OTP
     otp: {
       code: String,

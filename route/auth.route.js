@@ -13,8 +13,17 @@ import {
 } from "../controller/auth.controller.js";
 
 import { protect } from "../middleware/auth.middleware.js";
+import {
+  handleGmailCallback,
+  initGmailOAuth,
+  initOutlookOAuth,
+} from "../controller/emailProvider.controller.js";
 
 const router = express.Router();
+
+router.post("/gmail/init", protect, initGmailOAuth);
+router.get("/gmail/callback", handleGmailCallback);
+router.post("/outlook/init", protect, initOutlookOAuth);
 
 router.post("/register", register);
 router.post("/verify-email", verifyEmail);

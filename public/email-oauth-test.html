@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Email OAuth Test</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: Arial, sans-serif;
+        color: #17202a;
+        background: #f5f7fa;
+      }
+
+      body {
+        margin: 0;
+        padding: 24px;
+      }
+
+      main {
+        max-width: 1100px;
+        margin: 0 auto;
+        display: grid;
+        gap: 18px;
+      }
+
+      section {
+        background: #ffffff;
+        border: 1px solid #d9e0e8;
+        border-radius: 8px;
+        padding: 18px;
+      }
+
+      h1,
+      h2 {
+        margin: 0 0 14px;
+      }
+
+      label {
+        display: grid;
+        gap: 6px;
+        margin-bottom: 12px;
+        font-size: 14px;
+        font-weight: 700;
+      }
+
+      input,
+      textarea {
+        width: 100%;
+        box-sizing: border-box;
+        border: 1px solid #b9c4d0;
+        border-radius: 6px;
+        padding: 10px;
+        font: inherit;
+      }
+
+      textarea {
+        min-height: 110px;
+        resize: vertical;
+      }
+
+      button {
+        border: 0;
+        border-radius: 6px;
+        padding: 10px 14px;
+        background: #145c9e;
+        color: #ffffff;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      button.secondary {
+        background: #546a7b;
+      }
+
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+      }
+
+      pre {
+        max-height: 420px;
+        overflow: auto;
+        background: #101820;
+        color: #eef6ff;
+        border-radius: 8px;
+        padding: 14px;
+        white-space: pre-wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Email OAuth Test</h1>
+
+      <section>
+        <h2>Auth</h2>
+        <label>
+          API base URL
+          <input id="apiBase" value="http://localhost:5000/api/v1" />
+        </label>
+        <label>
+          App JWT
+          <textarea id="jwt" placeholder="Paste Bearer token here"></textarea>
+        </label>
+        <div class="row">
+          <button id="saveAuth">Save</button>
+          <button id="connectGmail" class="secondary">Connect Gmail</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>Send Email</h2>
+        <label>
+          Recipient
+          <input id="recipient" type="email" />
+        </label>
+        <label>
+          Subject
+          <input id="subject" />
+        </label>
+        <label>
+          Body
+          <textarea id="body"></textarea>
+        </label>
+        <button id="sendEmail">Send</button>
+      </section>
+
+      <section>
+        <h2>Inbox</h2>
+        <div class="row">
+          <label>
+            Page
+            <input id="page" type="number" min="1" value="1" />
+          </label>
+          <label>
+            Max results
+            <input id="maxResults" type="number" min="1" max="100" value="20" />
+          </label>
+        </div>
+        <div class="row">
+          <button id="fetchInbox">Fetch Inbox</button>
+          <input id="messageId" placeholder="Message id" />
+          <button id="fetchMessage" class="secondary">Fetch Message</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>Output</h2>
+        <pre id="output"></pre>
+      </section>
+    </main>
+
+    <script>
+      const apiBase = document.getElementById("apiBase");
+      const jwt = document.getElementById("jwt");
+      const output = document.getElementById("output");
+
+      apiBase.value = localStorage.getItem("emailTestApiBase") || apiBase.value;
+      jwt.value = localStorage.getItem("emailTestJwt") || "";
+
+      const show = (value) => {
+        output.textContent =
+          typeof value === "string" ? value : JSON.stringify(value, null, 2);
+      };
+
+      const request = async (path, options = {}) => {
+        const response = await fetch(`${apiBase.value}${path}`, {
+          ...options,
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${jwt.value}`,
+            ...(options.headers || {}),
+          },
+        });
+        const data = await response.json();
+        if (!response.ok) throw data;
+        return data;
+      };
+
+      document.getElementById("saveAuth").addEventListener("click", () => {
+        localStorage.setItem("emailTestApiBase", apiBase.value);
+        localStorage.setItem("emailTestJwt", jwt.value);
+        show("Saved");
+      });
+
+      document.getElementById("connectGmail").addEventListener("click", async () => {
+        try {
+          const data = await request("/auth/gmail/init", { method: "POST" });
+          window.location.href = data.data.authUrl;
+        } catch (error) {
+          show(error);
+        }
+      });
+
+      document.getElementById("sendEmail").addEventListener("click", async () => {
+        try {
+          const data = await request("/send-email", {
+            method: "POST",
+            body: JSON.stringify({
+              recipient: document.getElementById("recipient").value,
+              subject: document.getElementById("subject").value,
+              body: document.getElementById("body").value,
+            }),
+          });
+          show(data);
+        } catch (error) {
+          show(error);
+        }
+      });
+
+      document.getElementById("fetchInbox").addEventListener("click", async () => {
+        try {
+          const page = document.getElementById("page").value;
+          const maxResults = document.getElementById("maxResults").value;
+          const data = await request(`/inbox?page=${page}&maxResults=${maxResults}`);
+          show(data);
+        } catch (error) {
+          show(error);
+        }
+      });
+
+      document.getElementById("fetchMessage").addEventListener("click", async () => {
+        try {
+          const id = encodeURIComponent(document.getElementById("messageId").value);
+          const data = await request(`/inbox/${id}`);
+          show(data);
+        } catch (error) {
+          show(error);
+        }
+      });
+    </script>
+  </body>
+</html>
