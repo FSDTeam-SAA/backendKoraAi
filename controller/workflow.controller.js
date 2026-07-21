@@ -15,6 +15,13 @@ export const getAllWorkflows = catchAsync(async (req, res) => {
   const { page = 1, limit = 10, category, status } = req.query;
 
   const filter = {};
+  if (req.user.role !== "admin") {
+    filter.$or = [
+      { created_by: req.user._id },
+      { admin_id: req.user._id },
+      { executedBy: req.user._id },
+    ];
+  }
   if (category) filter.category = category;
   if (status) filter.status = status;
 
@@ -22,6 +29,8 @@ export const getAllWorkflows = catchAsync(async (req, res) => {
   const [workflows, total] = await Promise.all([
     Workflow.find(filter)
       .populate("executedBy", "name email")
+      .populate("created_by", "name email")
+      .populate("assigned_to", "name email")
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(Number(limit)),
@@ -44,6 +53,12 @@ export const getWorkflowById = catchAsync(async (req, res) => {
     "name email"
   );
   if (!workflow) throw new AppError(404, "Workflow not found");
+  const canView =
+    req.user.role === "admin" ||
+    String(workflow.created_by || "") === String(req.user._id) ||
+    String(workflow.admin_id || "") === String(req.user._id) ||
+    String(workflow.executedBy || "") === String(req.user._id);
+  if (!canView) throw new AppError(403, "Access denied");
 
   sendResponse(res, {
     statusCode: 200,
@@ -163,7 +178,9 @@ export const executeWorkflow = catchAsync(async (req, res) => {
   const workflow = await Workflow.create({
     name: workflowType.replace(/_/g, " "),
     category: payload?.category || "system_operations",
-    admin_id: req.user._id,
+    admin_id: req.user.role === "admin" ? req.user._id : null,
+    created_by: req.user._id,
+    workflow_type: workflowType,
     status,
     executedAt: new Date(),
     executedBy: req.user._id,
@@ -186,15 +203,27 @@ export const executeWorkflow = catchAsync(async (req, res) => {
 // ─── getWorkflowHistory ───────────────────────────────────────────────────────
 export const getWorkflowHistory = catchAsync(async (req, res) => {
   const { page = 1, limit = 10 } = req.query;
+  const filter =
+    req.user.role === "admin"
+      ? {}
+      : {
+          $or: [
+            { created_by: req.user._id },
+            { admin_id: req.user._id },
+            { executedBy: req.user._id },
+          ],
+        };
 
   const skip = (Number(page) - 1) * Number(limit);
   const [workflows, total] = await Promise.all([
-    Workflow.find()
+    Workflow.find(filter)
       .populate("executedBy", "name email")
+      .populate("created_by", "name email")
+      .populate("assigned_to", "name email")
       .sort({ executedAt: -1 })
       .skip(skip)
       .limit(Number(limit)),
-    Workflow.countDocuments(),
+    Workflow.countDocuments(filter),
   ]);
 
   sendResponse(res, {
@@ -208,14 +237,20 @@ export const getWorkflowHistory = catchAsync(async (req, res) => {
 
 // ─── createCustomWorkflow ─────────────────────────────────────────────────────
 export const createCustomWorkflow = catchAsync(async (req, res) => {
-  const { name, category, payload } = req.body;
+  const { name, category, payload, workflow_type, priority, status, steps, assigned_to } = req.body;
 
   const workflow = await Workflow.create({
     name,
     category,
-    admin_id: req.user._id,
+    admin_id: req.user.role === "admin" ? req.user._id : null,
+    created_by: req.user._id,
+    assigned_to: assigned_to || req.user._id,
+    workflow_type,
+    priority,
     payload,
-    status: "pending",
+    status: status || "open",
+    steps: Array.isArray(steps) ? steps : [],
+    activities: [{ action: "Workflow created", timestamp: new Date() }],
   });
 
   sendResponse(res, {
@@ -228,11 +263,19 @@ export const createCustomWorkflow = catchAsync(async (req, res) => {
 
 // ─── updateWorkflow ───────────────────────────────────────────────────────────
 export const updateWorkflow = catchAsync(async (req, res) => {
-  const { name, category, payload } = req.body;
+  const { name, category, payload, status, priority, assigned_to, steps, activities } = req.body;
+
+  const existing = await Workflow.findById(req.params.id);
+  if (!existing) throw new AppError(404, "Workflow not found");
+  const canUpdate =
+    req.user.role === "admin" ||
+    String(existing.created_by || "") === String(req.user._id) ||
+    String(existing.admin_id || "") === String(req.user._id);
+  if (!canUpdate) throw new AppError(403, "Access denied");
 
   const workflow = await Workflow.findByIdAndUpdate(
     req.params.id,
-    { name, category, payload },
+    { name, category, payload, status, priority, assigned_to, steps, activities },
     { new: true, runValidators: true }
   );
   if (!workflow) throw new AppError(404, "Workflow not found");
@@ -249,13 +292,24 @@ export const updateWorkflow = catchAsync(async (req, res) => {
 export const getWorkflowStats = catchAsync(async (req, res) => {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
+  const filter =
+    req.user.role === "admin"
+      ? {}
+      : {
+          $or: [
+            { created_by: req.user._id },
+            { admin_id: req.user._id },
+            { executedBy: req.user._id },
+          ],
+        };
 
   const [byStatus, executedToday, pendingApprovals] = await Promise.all([
     Workflow.aggregate([
+      { $match: filter },
       { $group: { _id: "$status", count: { $sum: 1 } } },
     ]),
-    Workflow.countDocuments({ executedAt: { $gte: today } }),
-    Workflow.countDocuments({ status: "pending" }),
+    Workflow.countDocuments({ ...filter, executedAt: { $gte: today } }),
+    Workflow.countDocuments({ ...filter, status: { $in: ["pending", "waiting"] } }),
   ]);
 
   sendResponse(res, {

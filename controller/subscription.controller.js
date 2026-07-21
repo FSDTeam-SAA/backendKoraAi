@@ -1247,6 +1247,7 @@ export const stripeWebhook = async (req, res) => {
             await Earning.create({
               partner_id: subscription.referredByPartner_id,
               customer_id: null,
+              plan_id: subscription.plan_id._id,
               amount: invoice.amount_paid / 100,
               commission: subscription.plan_id.partnerCommission,
               commissionRate: 0,

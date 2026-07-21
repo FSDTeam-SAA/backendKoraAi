@@ -20,6 +20,12 @@ const earningSchema = new Schema(
       default: null,
     },
 
+    plan_id: {
+      type: Schema.Types.ObjectId,
+      ref: "SubscriptionPlan",
+      default: null,
+    },
+
     amount: {
       type: Number,
       default: 0,
