@@ -24,7 +24,7 @@ const requireEnv = (name) => {
 
 export const getGmailRedirectUri = () =>
   process.env.GMAIL_REDIRECT_URI ||
-  `${process.env.API_BASE_URL || "http://localhost:5000/api/v1"}/auth/gmail/callback`;
+  `${process.env.API_BASE_URL || "http://localhost:5000/api/v1"}/gmail/callback`;
 
 export const buildGmailAuthUrl = (state) => {
   const params = new URLSearchParams({
