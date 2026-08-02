@@ -30,8 +30,9 @@ GMAIL_CLIENT_ID=your_google_oauth_client_id
 GMAIL_CLIENT_SECRET=your_google_oauth_client_secret
 GMAIL_REDIRECT_URI=http://localhost:5000/api/v1/auth/gmail/callback
 
-# Optional. If set, the OAuth callback redirects here after saving tokens.
-EMAIL_OAUTH_SUCCESS_REDIRECT_URL=http://localhost:5000/public/email-oauth-test.html
+# Optional. Defaults to the Flutter app deep link after saving tokens.
+# Use the test page URL here only when testing OAuth in a browser.
+EMAIL_OAUTH_SUCCESS_REDIRECT_URL=koraai://chat/mail
 
 OUTLOOK_CLIENT_ID=your_azure_application_client_id
 OUTLOOK_CLIENT_SECRET=your_azure_client_secret

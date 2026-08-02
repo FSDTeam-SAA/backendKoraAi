@@ -306,7 +306,7 @@ const parseMessagePayload = (payload = {}) => {
   collectPayloadParts(payload, result);
 
   if (!result.body && result.bodyHtml) {
-    result.body = result.bodyHtml;
+    result.body = htmlToText(result.bodyHtml);
   }
 
   return result;
@@ -314,11 +314,18 @@ const parseMessagePayload = (payload = {}) => {
 
 const collectPayloadParts = (part = {}, result) => {
   const bodyData = part.body?.data ? decodeBase64Url(part.body.data) : "";
+  const mimeType = String(part.mimeType || "").toLowerCase().split(";")[0].trim();
 
-  if (bodyData && part.mimeType === "text/plain") {
-    result.body += bodyData;
-  } else if (bodyData && part.mimeType === "text/html") {
-    result.bodyHtml += bodyData;
+  if (bodyData) {
+    if (mimeType === "text/plain") {
+      result.body += bodyData;
+    } else if (mimeType === "text/html") {
+      result.bodyHtml += bodyData;
+    } else if (!result.body && !result.bodyHtml && looksLikeHtml(bodyData)) {
+      result.bodyHtml += bodyData;
+    } else if (!result.body && !result.bodyHtml) {
+      result.body += bodyData;
+    }
   }
 
   if (part.partId || part.mimeType) {
@@ -344,6 +351,29 @@ const collectPayloadParts = (part = {}, result) => {
 };
 
 const decodeBase64Url = (value) => {
-  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const normalized = value
+    .replace(/-/g, "+")
+    .replace(/_/g, "/")
+    .padEnd(Math.ceil(value.length / 4) * 4, "=");
   return Buffer.from(normalized, "base64").toString("utf8");
 };
+
+const looksLikeHtml = (value = "") => /<\/?[a-z][\s\S]*>/i.test(value);
+
+const htmlToText = (value = "") =>
+  value
+    .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/p>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+\n/g, "\n")
+    .replace(/\n\s+/g, "\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();

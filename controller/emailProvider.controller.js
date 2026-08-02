@@ -27,10 +27,16 @@ const PROVIDERS = {
   OUTLOOK: "outlook",
 };
 
+const DEFAULT_EMAIL_OAUTH_SUCCESS_REDIRECT_URL = "koraai://chat/mail";
+
 const getStateSecret = () =>
   process.env.EMAIL_OAUTH_STATE_SECRET ||
   process.env.JWT_ACCESS_SECRET ||
   process.env.JWT_REFRESH_SECRET;
+
+const getOAuthSuccessRedirectUrl = () =>
+  process.env.EMAIL_OAUTH_SUCCESS_REDIRECT_URL ||
+  DEFAULT_EMAIL_OAUTH_SUCCESS_REDIRECT_URL;
 
 const createOAuthState = ({ userId, provider }) => {
   const stateSecret = getStateSecret();
@@ -126,23 +132,11 @@ export const handleGmailCallback = catchAsync(async (req, res) => {
 
   await user.save();
 
-  if (process.env.EMAIL_OAUTH_SUCCESS_REDIRECT_URL) {
-    const redirectUrl = new URL(process.env.EMAIL_OAUTH_SUCCESS_REDIRECT_URL);
-    redirectUrl.searchParams.set("provider", PROVIDERS.GMAIL);
-    redirectUrl.searchParams.set("email", profile.emailAddress || "");
-    return res.redirect(redirectUrl.toString());
-  }
-
-  sendResponse(res, {
-    statusCode: httpStatus.OK,
-    success: true,
-    message: "Gmail connected successfully",
-    data: {
-      provider: PROVIDERS.GMAIL,
-      email: profile.emailAddress || "",
-      scopes: GMAIL_SCOPES,
-    },
-  });
+  const redirectUrl = new URL(getOAuthSuccessRedirectUrl());
+  redirectUrl.searchParams.set("provider", PROVIDERS.GMAIL);
+  redirectUrl.searchParams.set("email", profile.emailAddress || "");
+  redirectUrl.searchParams.set("redirectId", cryptoRandomString());
+  return res.redirect(redirectUrl.toString());
 });
 
 export const initOutlookOAuth = catchAsync(async (req, res) => {
