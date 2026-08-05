@@ -25,6 +25,7 @@ import {
   getProviderInbox,
   getProviderMessageDetails,
   deleteProviderMessage,
+  getProviderStatus,
 } from "../controller/emailProvider.controller.js";
 
 import { protect } from "../middleware/auth.middleware.js";
@@ -42,5 +43,9 @@ router.post("/send-email", protect, sendProviderEmail);
 router.get("/inbox", protect, getProviderInbox);
 router.get("/inbox/:messageId", protect, getProviderMessageDetails);
 router.delete("/inbox/:messageId", protect, deleteProviderMessage);
+router.post("/gmail/send-email", protect, sendProviderEmail);
+router.get("/gmail/status", protect, getProviderStatus);
+router.get("/gmail/inbox", protect, getProviderInbox);
+router.get("/gmail/inbox/:messageId", protect, getProviderMessageDetails);
 
 export default router;

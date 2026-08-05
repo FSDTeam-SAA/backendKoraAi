@@ -158,6 +158,40 @@ export const initOutlookOAuth = catchAsync(async (req, res) => {
   });
 });
 
+export const getProviderStatus = catchAsync(async (req, res) => {
+  const { provider = PROVIDERS.GMAIL } = req.query;
+
+  if (!Object.values(PROVIDERS).includes(provider)) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Unsupported email provider");
+  }
+
+  const user = await User.findById(req.user._id).select(
+    "emailProviders.provider emailProviders.providerEmail emailProviders.scopes emailProviders.connectedAt emailProviders.updatedAt"
+  );
+
+  if (!user) {
+    throw new AppError(httpStatus.UNAUTHORIZED, "User not found");
+  }
+
+  const connection = findProviderConnection(user, provider);
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: connection
+      ? `${provider} account is connected`
+      : `${provider} account is not connected`,
+    data: {
+      provider,
+      connected: Boolean(connection),
+      email: connection?.providerEmail || "",
+      scopes: connection?.scopes || [],
+      connectedAt: connection?.connectedAt || null,
+      updatedAt: connection?.updatedAt || null,
+    },
+  });
+});
+
 export const sendProviderEmail = catchAsync(async (req, res) => {
   const { recipient, subject, body, provider = PROVIDERS.GMAIL } = req.body;
 
