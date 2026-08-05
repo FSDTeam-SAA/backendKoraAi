@@ -54,6 +54,12 @@ export const getProfile = catchAsync(async (req, res) => {
       timezone: user.timezone || "",
       bio: user.bio || "",
       settings: user.settings || {},
+      emailProviders: (user.emailProviders || []).map((provider) => ({
+        provider: provider.provider,
+        providerEmail: provider.providerEmail || "",
+        connectedAt: provider.connectedAt,
+        updatedAt: provider.updatedAt,
+      })),
       role: user.role,
       isEmailVerified: user.isEmailVerified,
       createdAt: user.createdAt,

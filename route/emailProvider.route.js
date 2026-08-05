@@ -24,6 +24,7 @@ import {
   sendProviderEmail,
   getProviderInbox,
   getProviderMessageDetails,
+  deleteProviderMessage,
 } from "../controller/emailProvider.controller.js";
 
 import { protect } from "../middleware/auth.middleware.js";
@@ -40,5 +41,6 @@ router.get("/outlook/init", protect, initOutlookOAuth);
 router.post("/send-email", protect, sendProviderEmail);
 router.get("/inbox", protect, getProviderInbox);
 router.get("/inbox/:messageId", protect, getProviderMessageDetails);
+router.delete("/inbox/:messageId", protect, deleteProviderMessage);
 
 export default router;

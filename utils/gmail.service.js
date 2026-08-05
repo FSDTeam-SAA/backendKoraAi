@@ -4,7 +4,7 @@ import AppError from "../errors/AppError.js";
 
 export const GMAIL_SCOPES = [
   "https://www.googleapis.com/auth/gmail.send",
-  "https://www.googleapis.com/auth/gmail.readonly",
+  "https://www.googleapis.com/auth/gmail.modify",
 ];
 
 const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -218,6 +218,19 @@ export const getGmailMessageDetails = async ({ accessToken, messageId }) => {
   }
 };
 
+export const trashGmailMessage = async ({ accessToken, messageId }) => {
+  try {
+    const { data } = await axios.post(
+      `${GMAIL_API_URL}/users/me/messages/${messageId}/trash`,
+      {},
+      { headers: bearer(accessToken) }
+    );
+    return data;
+  } catch (error) {
+    throw mapGmailError(error, "Unable to delete Gmail message");
+  }
+};
+
 export const mapGmailError = (error, fallbackMessage, options = {}) => {
   if (error instanceof AppError) {
     return error;
@@ -230,6 +243,16 @@ export const mapGmailError = (error, fallbackMessage, options = {}) => {
     error?.message;
 
   if (options.reauthRequired || status === 401 || status === 400) {
+    return new AppError(
+      httpStatus.UNAUTHORIZED,
+      `${fallbackMessage}. Please reconnect your Gmail account.`
+    );
+  }
+
+  if (
+    status === 403 &&
+    providerMessage?.toLowerCase().includes("insufficient authentication scopes")
+  ) {
     return new AppError(
       httpStatus.UNAUTHORIZED,
       `${fallbackMessage}. Please reconnect your Gmail account.`

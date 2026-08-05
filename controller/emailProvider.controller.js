@@ -16,6 +16,7 @@ import {
   listGmailInbox,
   refreshGmailAccessToken,
   sendGmailEmail,
+  trashGmailMessage,
 } from "../utils/gmail.service.js";
 import {
   OUTLOOK_SCOPES,
@@ -242,6 +243,32 @@ export const getProviderMessageDetails = catchAsync(async (req, res) => {
     success: true,
     message: "Gmail message fetched successfully",
     data: message,
+  });
+});
+
+export const deleteProviderMessage = catchAsync(async (req, res) => {
+  const { messageId } = req.params;
+
+  if (!messageId) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Message id is required");
+  }
+
+  const { accessToken } = await getAccessTokenForUser({
+    userId: req.user._id,
+    provider: PROVIDERS.GMAIL,
+  });
+
+  const message = await trashGmailMessage({ accessToken, messageId });
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Gmail message deleted successfully",
+    data: {
+      id: message.id,
+      threadId: message.threadId,
+      labelIds: message.labelIds || [],
+    },
   });
 });
 
