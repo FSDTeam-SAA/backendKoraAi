@@ -1,0 +1,292 @@
+/**
+ * Executor registry — the single place where "approved" admin actions turn into real changes.
+ * Used by: Approvals (approve → execute), Workflows (confirm → execute), Kora Actions, Escalations, Payouts.
+ *
+ * Each executor: { label, risk, requiresApproval, preview(params) -> impact, execute(params, ctx) -> result }
+ * ctx = { userId, req }
+ */
+import AppError from "../errors/AppError.js";
+import User from "../model/user.model.js";
+import Employee from "../model/employee.model.js";
+import Lead from "../model/lead.model.js";
+import Territory from "../model/territory.model.js";
+import SubscriptionPlan from "../model/subscriptionPlan.model.js";
+import { NvOrganization, NvInvoice, NvOrgActivity } from "../model/novyaOrg.model.js";
+import { NvAutomation } from "../model/novyaWorkspace.model.js";
+import { NvLiveSession } from "../model/novyaLive.model.js";
+import { NvRefund, NvTransaction } from "../model/novyaFinance.model.js";
+import { NvPayout, NvCommissionRule } from "../model/novyaSales.model.js";
+import { genCode } from "./novyaHelpers.js";
+import { refreshOrgHealth } from "./novyaHealth.js";
+
+const getOrg = async (id) => {
+  const org = await NvOrganization.findById(id);
+  if (!org) throw new AppError(404, "Organization not found");
+  return org;
+};
+
+const orgUserIds = async (org) => {
+  const ids = new Set();
+  if (org.owner_id) ids.add(String(org.owner_id));
+  (org.members || []).forEach((m) => m.user_id && ids.add(String(m.user_id)));
+  if (org.owner_id) {
+    const emps = await Employee.find({ owner_id: org.owner_id }).select("userId").lean();
+    emps.forEach((e) => e.userId && ids.add(String(e.userId)));
+  }
+  return [...ids];
+};
+
+const note = (org, title, detail, ctx) =>
+  NvOrgActivity.create({ org_id: org._id, type: "admin_action", title, detail, actor_id: ctx?.userId || null, actorName: ctx?.req?.user?.name || "System" });
+
+export const executors = {
+  suspend_organization: {
+    label: "Suspend organization",
+    risk: "high",
+    requiresApproval: false, // workflow runner already requires an explicit admin confirmation
+    async preview({ org_id, blockDashboard = true, pauseAutomations = true, keepInbound = false }) {
+      const org = await getOrg(org_id);
+      const users = await orgUserIds(org);
+      const [automations, openConversations] = await Promise.all([
+        NvAutomation.countDocuments({ org_id, status: "active" }),
+        NvLiveSession.countDocuments({ org_id, status: { $in: ["active", "handoff"] } }),
+      ]);
+      return {
+        organization: org.name,
+        dashboardUsers: blockDashboard ? { label: "blocked", count: users.length } : { label: "unchanged", count: 0 },
+        activeSessions: { label: "revoked", count: blockDashboard ? users.length : 0 },
+        automations: { label: pauseAutomations ? "paused" : "unchanged", count: pauseAutomations ? automations : 0 },
+        openConversations: { label: keepInbound ? "remain active" : "will be closed", count: openConversations },
+        billing: "continues",
+        dataRetention: "unchanged",
+        reversible: true,
+      };
+    },
+    async execute({ org_id, reason = "", until = null, blockDashboard = true, pauseAutomations = true, keepInbound = false }, ctx) {
+      const org = await getOrg(org_id);
+      if (org.status === "suspended") throw new AppError(400, "Organization is already suspended");
+      let blocked = 0;
+      if (blockDashboard) {
+        const ids = await orgUserIds(org);
+        const r = await User.updateMany({ _id: { $in: ids }, role: { $ne: "admin" } }, { isBlocked: true });
+        blocked = r.modifiedCount ?? ids.length;
+      }
+      let paused = 0;
+      if (pauseAutomations) {
+        const r = await NvAutomation.updateMany({ org_id, status: "active" }, { status: "paused" });
+        paused = r.modifiedCount || 0;
+      }
+      org.set({ status: "suspended", suspension: { active: true, reason, until, blockDashboard, pauseAutomations, keepInbound, by: ctx?.userId, at: new Date() } });
+      await org.save();
+      await note(org, "Organization suspended", reason, ctx);
+      return { organization: org.name, usersBlocked: blocked, automationsPaused: paused };
+    },
+  },
+
+  reactivate_organization: {
+    label: "Reactivate organization",
+    risk: "medium",
+    async preview({ org_id }) {
+      const org = await getOrg(org_id);
+      return { organization: org.name, currentStatus: org.status, willRestore: ["dashboard access", "paused automations"] };
+    },
+    async execute({ org_id }, ctx) {
+      const org = await getOrg(org_id);
+      const ids = await orgUserIds(org);
+      await User.updateMany({ _id: { $in: ids } }, { isBlocked: false });
+      const r = await NvAutomation.updateMany({ org_id, status: "paused" }, { status: "active" });
+      org.set({ status: "active", "suspension.active": false });
+      await org.save();
+      await note(org, "Organization reactivated", "", ctx);
+      return { organization: org.name, usersRestored: ids.length, automationsResumed: r.modifiedCount || 0 };
+    },
+  },
+
+  restrict_access: {
+    label: "Temporarily restrict privileged access",
+    risk: "medium",
+    async preview({ org_id, reviewAfterHours = 24 }) {
+      const org = await getOrg(org_id);
+      return { organization: org.name, scope: "privileged access only", servicesRemainActive: true, reversible: true, automaticReviewAfterHours: reviewAfterHours };
+    },
+    async execute({ org_id, reason = "", reviewAfterHours = 24 }, ctx) {
+      const org = await getOrg(org_id);
+      const until = new Date(Date.now() + reviewAfterHours * 3600 * 1000);
+      org.set({ suspension: { active: true, reason, until, blockDashboard: false, pauseAutomations: false, keepInbound: true, by: ctx?.userId, at: new Date() } });
+      org.tags = [...new Set([...(org.tags || []), "access_restricted"])];
+      await org.save();
+      await note(org, "Privileged access restricted", `Review after ${reviewAfterHours}h`, ctx);
+      return { organization: org.name, reviewAt: until };
+    },
+  },
+
+  change_plan: {
+    label: "Change plan",
+    risk: "medium",
+    async preview({ org_id, plan_slug, billing_cycle }) {
+      const [org, plan] = await Promise.all([getOrg(org_id), SubscriptionPlan.findOne({ slug: plan_slug })]);
+      if (!plan) throw new AppError(404, "Plan not found");
+      const price = (billing_cycle || org.billingCycle) === "annual" ? plan.annualPrice / 12 : plan.monthlyPrice;
+      return { organization: org.name, from: org.planSlug, to: plan.slug, newMrr: Math.round(price * 100) / 100, mrrDelta: Math.round((price - org.mrr) * 100) / 100 };
+    },
+    async execute({ org_id, plan_slug, billing_cycle }, ctx) {
+      const [org, plan] = await Promise.all([getOrg(org_id), SubscriptionPlan.findOne({ slug: plan_slug })]);
+      if (!plan) throw new AppError(404, "Plan not found");
+      const cycle = billing_cycle || org.billingCycle;
+      const mrr = cycle === "annual" ? plan.annualPrice / 12 : plan.monthlyPrice;
+      const prev = org.planSlug;
+      org.set({ plan_id: plan._id, planSlug: plan.slug, billingCycle: cycle, mrr: Math.round(mrr * 100) / 100, annualValue: cycle === "annual" ? plan.annualPrice : plan.monthlyPrice * 12 });
+      await org.save();
+      await note(org, "Plan changed", `${prev || "none"} → ${plan.slug}`, ctx);
+      return { organization: org.name, from: prev, to: plan.slug, mrr: org.mrr };
+    },
+  },
+
+  extend_trial: {
+    label: "Extend trial",
+    risk: "low",
+    async preview({ org_id, days = 7 }) {
+      const org = await getOrg(org_id);
+      return { organization: org.name, currentTrialEnd: org.trialEndsAt, extendByDays: days };
+    },
+    async execute({ org_id, days = 7 }, ctx) {
+      const org = await getOrg(org_id);
+      const base = org.trialEndsAt && org.trialEndsAt > new Date() ? org.trialEndsAt : new Date();
+      org.trialEndsAt = new Date(base.getTime() + days * 86400000);
+      if (org.status === "onboarding") org.status = "trial";
+      await org.save();
+      await note(org, "Trial extended", `+${days} days`, ctx);
+      return { organization: org.name, trialEndsAt: org.trialEndsAt };
+    },
+  },
+
+  approve_refund: {
+    label: "Release refund",
+    risk: "high",
+    async preview({ refund_id }) {
+      const r = await NvRefund.findById(refund_id);
+      if (!r) throw new AppError(404, "Refund not found");
+      return { amount: r.amount, currency: r.currency, status: r.status, destination: "original payment method" };
+    },
+    async execute({ refund_id }, ctx) {
+      const r = await NvRefund.findById(refund_id);
+      if (!r) throw new AppError(404, "Refund not found");
+      if (r.status === "released") throw new AppError(400, "Refund already released");
+      r.status = "released";
+      r.releasedAt = new Date();
+      await r.save();
+      if (r.invoice_id) await NvInvoice.findByIdAndUpdate(r.invoice_id, { status: "refunded" });
+      const txn = await NvTransaction.create({ txn_code: genCode("TXN"), amount: -Math.abs(r.amount), direction: "out", currency: r.currency, category: "refund", description: `Refund ${r.refund_code}`, source: "refund", status: "categorized" });
+      return { refund: r.refund_code, amount: r.amount, transaction: txn.txn_code };
+    },
+  },
+
+  release_payout: {
+    label: "Release partner payout",
+    risk: "high",
+    async preview({ payout_id }) {
+      const p = await NvPayout.findById(payout_id);
+      if (!p) throw new AppError(404, "Payout not found");
+      return { payout: p.payout_code, net: p.net, gross: p.gross, clawbacks: p.clawbacks, status: p.status };
+    },
+    async execute({ payout_id }, ctx) {
+      const p = await NvPayout.findById(payout_id);
+      if (!p) throw new AppError(404, "Payout not found");
+      if (p.status === "released") throw new AppError(400, "Payout already released");
+      if (p.net <= 0) throw new AppError(400, "Nothing to release");
+      const txn = await NvTransaction.create({ txn_code: genCode("TXN"), amount: -p.net, direction: "out", currency: p.currency.toUpperCase(), category: "partner_payout", description: `Payout ${p.payout_code}`, source: "payout", payout_id: p._id, status: "categorized" });
+      p.set({ status: "released", releasedAt: new Date(), transaction_id: txn._id, approvedBy: ctx?.userId });
+      await p.save();
+      return { payout: p.payout_code, net: p.net, transaction: txn.txn_code };
+    },
+  },
+
+  reassign_leads: {
+    label: "Reassign leads",
+    risk: "medium",
+    async preview({ from_partner_id, lead_ids }) {
+      const filter = lead_ids?.length ? { _id: { $in: lead_ids } } : { owner_id: from_partner_id };
+      return { leadsAffected: await Lead.countDocuments(filter) };
+    },
+    async execute({ from_partner_id, to_partner_id, lead_ids }) {
+      const filter = lead_ids?.length ? { _id: { $in: lead_ids } } : { owner_id: from_partner_id };
+      const r = await Lead.updateMany(filter, { owner_id: to_partner_id });
+      return { reassigned: r.modifiedCount || 0 };
+    },
+  },
+
+  assign_territory: {
+    label: "Assign territory",
+    risk: "low",
+    async preview({ territory_id, partner_id }) {
+      const t = await Territory.findById(territory_id);
+      if (!t) throw new AppError(404, "Territory not found");
+      return { territory: t.name, currentPartner: t.assigned_partner_id, newPartner: partner_id };
+    },
+    async execute({ territory_id, partner_id }) {
+      const t = await Territory.findByIdAndUpdate(territory_id, { assigned_partner_id: partner_id, status: "active" }, { new: true });
+      if (!t) throw new AppError(404, "Territory not found");
+      return { territory: t.name, partner: partner_id };
+    },
+  },
+
+  change_commission: {
+    label: "Change commission rule",
+    risk: "medium",
+    async preview({ partner_id, rule_id }) {
+      const r = await NvCommissionRule.findById(rule_id);
+      if (!r) throw new AppError(404, "Rule not found");
+      return { rule: r.name, tiers: r.tiers, partner: partner_id };
+    },
+    async execute({ partner_id, rule_id }, ctx) {
+      await NvCommissionRule.updateMany({ "assignments.partner_id": partner_id }, { $pull: { assignments: { partner_id } } });
+      const r = await NvCommissionRule.findByIdAndUpdate(rule_id, { $push: { assignments: { partner_id, assignedBy: ctx?.userId } } }, { new: true });
+      if (!r) throw new AppError(404, "Rule not found");
+      return { rule: r.name, partner: partner_id };
+    },
+  },
+
+  unlock_account: {
+    label: "Unlock account",
+    risk: "low",
+    async preview({ user_id }) {
+      const u = await User.findById(user_id).select("name email");
+      if (!u) throw new AppError(404, "User not found");
+      return { user: u.name, email: u.email };
+    },
+    async execute({ user_id }) {
+      const u = await User.findByIdAndUpdate(user_id, { isBlocked: false }, { new: true });
+      if (!u) throw new AppError(404, "User not found");
+      return { user: u.name, unlocked: true };
+    },
+  },
+
+  recalculate_health: {
+    label: "Recalculate organization health",
+    risk: "low",
+    async preview() {
+      return { organizations: await NvOrganization.countDocuments({ status: { $ne: "churned" } }) };
+    },
+    async execute() {
+      const orgs = await NvOrganization.find({ status: { $ne: "churned" } });
+      for (const o of orgs) await refreshOrgHealth(o);
+      return { recalculated: orgs.length };
+    },
+  },
+
+  noop: {
+    label: "Manual / no automatic change",
+    risk: "low",
+    async preview() { return { note: "No automatic change. Decision is recorded only." }; },
+    async execute() { return { note: "Recorded" }; },
+  },
+};
+
+export const getExecutor = (kind) => {
+  const ex = executors[kind || "noop"];
+  if (!ex) throw new AppError(400, `Unknown executor: ${kind}`);
+  return ex;
+};
+
+export const previewExecutor = (kind, params = {}) => getExecutor(kind).preview(params);
+export const runExecutor = (kind, params = {}, ctx = {}) => getExecutor(kind).execute(params, ctx);

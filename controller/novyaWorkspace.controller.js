@@ -242,3 +242,5 @@ export const docGenerate = catchAsync(async (req, res) => {
   if (!j?.content) throw new AppError(503, "Kora could not generate the document");
   created(res, await W.NvOfficeDoc.create({ kind, title: j.title || prompt.slice(0, 60), content: j.content, owner_id: req.user._id, lastEditedBy: req.user._id, generatedByKora: true }), "Document generated");
 });
+
+

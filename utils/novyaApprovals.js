@@ -1,0 +1,89 @@
+import AppError from "../errors/AppError.js";
+import { NvApproval } from "../model/novyaOps.model.js";
+import { NvAction } from "../model/novyaKora.model.js";
+import { NvWorkflowRun } from "../model/novyaOps.model.js";
+import { NvEscalation } from "../model/novyaSupport.model.js";
+import { NvPayout } from "../model/novyaSales.model.js";
+import { NvRefund } from "../model/novyaFinance.model.js";
+import { runExecutor, getExecutor } from "./novyaExecutors.js";
+import { NvLiveEvent } from "../model/novyaLive.model.js";
+import { createNotifications } from "./notification.service.js";
+import { genCode } from "./novyaHelpers.js";
+
+/** Create a pending approval (optionally linked to an action / workflow run / payout...) */
+export const createApproval = async ({ type = "other", title, description = "", entityType, entity_id, entityName, org_id, user, source = "user", priority = "medium", executor, action_id, run_id, risk, dueAt }) => {
+  let riskLevel = risk?.level;
+  if (!riskLevel && executor?.kind) riskLevel = getExecutor(executor.kind).risk;
+  return NvApproval.create({
+    apr_code: genCode("APR"),
+    type, title, description, entityType, entity_id, entityName, org_id,
+    requestedBy_id: user?._id || null,
+    requesterName: user?.name || (source === "kora" ? "Kora" : "System"),
+    source, priority, executor, action_id, run_id, dueAt,
+    risk: { level: riskLevel || "low", notes: risk?.notes || [] },
+  });
+};
+
+/** Approve (and execute) or reject. Single code path used by Approvals, Kora actions, workflows, escalations, payouts. */
+export const decideApproval = async (approval, { decision, note = "", user, req, executeNow = true }) => {
+  if (approval.status !== "pending") throw new AppError(400, `Approval already ${approval.status}`);
+  approval.decision = { by: user?._id, at: new Date(), note };
+
+  if (decision === "reject") {
+    approval.status = "rejected";
+    await approval.save();
+    await cascade(approval, "rejected");
+    return approval;
+  }
+
+  approval.status = "approved";
+  if (executeNow && approval.executor?.kind) {
+    try {
+      const result = await runExecutor(approval.executor.kind, approval.executor.params || {}, { userId: user?._id, req });
+      approval.status = "executed";
+      approval.execution = { status: "succeeded", result, at: new Date() };
+    } catch (e) {
+      approval.status = "failed";
+      approval.execution = { status: "failed", error: e.message, at: new Date() };
+    }
+  }
+  await approval.save();
+  await cascade(approval, approval.status);
+
+  if (approval.requestedBy_id) {
+    createNotifications({ recipient: approval.requestedBy_id, sender: user?._id, type: "system", title: `Request ${approval.status}`, body: approval.title, metadata: { category: "novya_approval", approvalId: approval._id, status: approval.status } }).catch(() => {});
+  }
+  NvLiveEvent.create({ kind: "team", text: `${approval.title} — ${approval.status}`, orgName: approval.entityName, status: approval.status === "failed" ? "failed" : "completed" }).catch(() => {});
+  return approval;
+};
+
+/** Push approval outcome to the objects that created it */
+const cascade = async (a, status) => {
+  const executed = status === "executed";
+  if (a.action_id) {
+    await NvAction.findByIdAndUpdate(a.action_id, {
+      status: executed ? "executed" : status === "rejected" ? "rejected" : status === "failed" ? "failed" : "approved",
+      result: a.execution?.result || a.execution?.error,
+      executedAt: executed ? new Date() : undefined,
+    });
+  }
+  if (a.run_id) {
+    await NvWorkflowRun.findByIdAndUpdate(a.run_id, {
+      status: executed ? "completed" : status === "rejected" ? "cancelled" : status === "failed" ? "failed" : "running",
+      result: a.execution?.result, error: a.execution?.error, completedAt: executed ? new Date() : undefined,
+    });
+  }
+  if (a.type === "payout" && a.entity_id) {
+    await NvPayout.findByIdAndUpdate(a.entity_id, { status: executed ? "released" : status === "rejected" ? "held" : "approved" });
+  }
+  if (a.type === "billing_refund" && a.entity_id) {
+    await NvRefund.findByIdAndUpdate(a.entity_id, { status: executed ? "released" : status === "rejected" ? "rejected" : "approved" });
+  }
+  if (a.entityType === "NvEscalation" && a.entity_id) {
+    await NvEscalation.findByIdAndUpdate(a.entity_id, {
+      state: "decided",
+      "decision.outcome": status === "rejected" ? "rejected" : "approved",
+      "decision.by": a.decision?.by, "decision.at": new Date(), "decision.note": a.decision?.note,
+    });
+  }
+};
