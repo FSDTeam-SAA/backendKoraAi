@@ -25,6 +25,7 @@ import employeeRoute       from "../route/employee.route.js";
 import freeSlotRoute       from "../route/freeSlot.route.js";
 import calendarRoute       from "../route/calendar.route.js";
 import inboxRoute          from "../route/inbox.route.js";
+import novyaRouter from "../route/novya.route.js";
 // import notificationRoute   from "../route/notification.route.js";
 import accountingRoute     from "../route/accounting.route.js";
 import earningRoute        from "../route/earning.route.js";
@@ -88,6 +89,7 @@ router.use("/subscription",    subscriptionRoute);
 router.use("/contacts", contactRoutes);
 router.use("/notify", notifyRoute);
 router.use("/chat-inbox", inboxRoute);
+router.use("/novya", novyaRouter);
 
 
 export default router;
