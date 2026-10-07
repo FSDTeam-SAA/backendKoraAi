@@ -1,0 +1,50 @@
+import express from "express";
+import * as m from "../controller/novyaManagement.controller.js";
+const r = express.Router();
+
+r.get("/organizations", m.orgList);
+r.get("/organizations/overview", m.orgOverview);
+r.get("/organizations/health-board", m.healthBoard);
+r.post("/organizations", m.orgCreate);
+r.get("/organizations/:id", m.orgGet);
+r.get("/organizations/:id/record", m.orgRecord);
+r.patch("/organizations/:id", m.orgUpdate);
+r.delete("/organizations/:id", m.orgDelete);
+r.get("/organizations/:id/usage", m.orgUsage);
+r.put("/organizations/:id/usage", m.orgUpsertUsage);
+r.get("/organizations/:id/agents", m.orgAgents);
+r.patch("/organizations/:id/agents/:key", m.orgUpdateAgent);
+r.get("/organizations/:id/members", m.orgMembers);
+r.patch("/organizations/:id/members/:memberId", m.orgSetMemberRole);
+r.get("/organizations/:id/integrations", m.orgIntegrations);
+r.put("/organizations/:id/integrations/:provider", m.orgUpsertIntegration);
+r.get("/organizations/:id/health", m.orgHealth);
+r.get("/organizations/:id/activity", m.orgActivity);
+r.patch("/organizations/:id/onboarding/:key", m.orgOnboardingTask);
+r.post("/organizations/:id/suspend/preview", m.orgSuspendPreview);
+r.post("/organizations/:id/suspend", m.orgSuspend);
+r.post("/organizations/:id/reactivate", m.orgReactivate);
+r.post("/organizations/:id/change-plan", m.orgChangePlan);
+
+r.get("/contracts", m.contractCrud.list);
+r.post("/contracts", m.contractCrud.create);
+r.get("/contracts/:id", m.contractCrud.get);
+r.patch("/contracts/:id", m.contractCrud.update);
+r.delete("/contracts/:id", m.contractCrud.remove);
+
+r.get("/plans-billing", m.plansBilling);
+r.get("/invoices", m.invoiceCrud.list);
+r.post("/invoices", m.invoiceCrud.create);
+r.get("/invoices/:id", m.invoiceCrud.get);
+r.patch("/invoices/:id", m.invoiceCrud.update);
+r.post("/invoices/:id/mark-paid", m.markInvoicePaid);
+
+r.get("/customers", m.customerList);
+r.get("/customers/:id", m.customerRecord);
+r.patch("/customers/:id", m.customerUpdate);
+r.get("/customers/:id/appointments", m.customerAppointments);
+r.get("/customers/:id/notes", m.customerNotes);
+r.post("/customers/:id/notes", m.customerAddNote);
+r.delete("/customers/:id/notes/:noteId", m.customerDeleteNote);
+r.get("/customers/:id/documents", m.customerDocs);
+export default r;
