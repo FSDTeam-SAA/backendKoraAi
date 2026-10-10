@@ -22,11 +22,12 @@ const safeEmit = (room, event, payload) => {
 const normalizeRole = (role) => String(role || "").trim();
 
 // Who is this user allowed to start a conversation with?
-const allowedPeerFilter = async (currentUser) => {
+const allowedPeerFilter = async (currentUser, internal = false) => {
   const role = normalizeRole(currentUser.role);
   const id = currentUser._id;
 
   if (role === "admin") {
+    if (internal) return { role: "admin", isBlocked: { $ne: true }, _id: { $ne: id } };
     return { role: "sale_partner", _id: { $ne: id } };
   }
   if (role === "sale_partner") {
@@ -67,8 +68,8 @@ const allowedPeerFilter = async (currentUser) => {
   return { _id: { $exists: false } };
 };
 
-const ensureMessagingPermission = async (sender, recipientId) => {
-  const filter = await allowedPeerFilter(sender);
+const ensureMessagingPermission = async (sender, recipientId, internal = false) => {
+  const filter = await allowedPeerFilter(sender, internal);
   const recipient = await User.findOne({
     ...filter,
     _id: recipientId,
@@ -95,7 +96,9 @@ export const getConversations = catchAsync(async (req, res) => {
   }
 
   // Fetch all conversations where user is a participant
-  const conversations = await Inbox.find({ participants: userId })
+  const staffIds = req.internalInbox ? await User.find({ role: "admin" }).distinct("_id") : null;
+  const scopeFilter = staffIds ? { $and: [{ participants: userId }, { participants: { $not: { $elemMatch: { $nin: staffIds } } } }] } : { participants: userId };
+  const conversations = await Inbox.find(scopeFilter)
     .populate("participants", inboxParticipantProjection)
     .sort({ lastMessageAt: -1 });
 
@@ -216,7 +219,7 @@ export const sendMessage = catchAsync(async (req, res) => {
     throw new AppError(httpStatus.BAD_REQUEST, "Message cannot exceed 5000 characters");
   }
 
-  const recipient = await ensureMessagingPermission(req.user, recipientId);
+  const recipient = await ensureMessagingPermission(req.user, recipientId, req.internalInbox);
 
   let uploadedFileUrl = "";
   let uploadedFileName = "";
@@ -315,7 +318,7 @@ export const sendMessage = catchAsync(async (req, res) => {
 
 // List users the current user is allowed to chat with (role-filtered).
 export const getAvailableRecipients = catchAsync(async (req, res) => {
-  const filter = await allowedPeerFilter(req.user);
+  const filter = await allowedPeerFilter(req.user, req.internalInbox);
   const { q } = req.query;
   if (q) {
     const term = String(q).trim();

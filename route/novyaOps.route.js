@@ -1,7 +1,14 @@
 import express from "express";
 import * as o from "../controller/novyaOps.controller.js";
 import * as l from "../controller/novyaLive.controller.js";
+import { requirePermission } from "../utils/novyaPermissions.js";
 const r = express.Router();
+r.use((req, res, next) => {
+  const domain = req.path.split("/")[1];
+  if (!["approvals", "workflows", "live"].includes(domain)) return next();
+  const capability = req.method === "GET" ? "read" : domain === "workflows" && req.path.startsWith("/workflows/templates") ? "administer" : /\/decision$|\/bulk$/.test(req.path) ? "approve" : "write";
+  return requirePermission(`${domain}.${capability}`)(req, res, next);
+});
 
 // Approvals
 r.get("/approvals", o.listApprovals);

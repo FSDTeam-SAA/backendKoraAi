@@ -106,6 +106,7 @@ export const NvKnowledge = model(
     content: { type: String, default: "" },
     entities: [String],
     tags: [String],
+    topic: { type: String, default: "" },
     source_id: oid("NvKnowledgeSource"),
     sourceType: { type: String, enum: ["manual", "import", "sync", "suggestion"], default: "manual" },
     status: { type: String, enum: ["live", "suggested", "rejected", "archived"], default: "live" },
@@ -119,6 +120,7 @@ export const NvKnowledge = model(
 export const NvKnowledgeSource = model("NvKnowledgeSource", {
   name: { type: String, required: true },
   type: { type: String, enum: ["file", "stripe", "monitoring", "crm", "support", "billing", "team", "website", "other"], default: "file" },
+  sourceUrl: { type: String, default: "" },
   domain: { type: String, default: "organizations" },
   status: { type: String, enum: ["synced", "processing", "pending", "failed"], default: "pending" },
   file: { url: String, mime: String, sizeBytes: Number },

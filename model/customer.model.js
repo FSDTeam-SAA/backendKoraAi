@@ -18,6 +18,21 @@ const customerSchema = new Schema(
       default: "",
     },
 
+    firstName: { type: String, trim: true, default: "" },
+    lastName: { type: String, trim: true, default: "" },
+    org_id: { type: Schema.Types.ObjectId, ref: "NvOrganization", default: null, index: true },
+    location: { type: String, default: "" },
+    marketingConsent: { type: Boolean, default: false },
+    loyaltyPoints: { type: Number, default: 0, min: 0 },
+    currency: { type: String, default: "EUR" },
+    preferences: {
+      service: String, employee: String, contactChannel: String,
+      day: String, time: String, paymentMethod: String,
+    },
+    reminders: [{ title: String, dueAt: Date, detail: String }],
+    koraInsight: { type: String, default: "" },
+    sampleKey: { type: String, index: true, sparse: true },
+
     owner_id: {
       type: Schema.Types.ObjectId,
       ref: "User",

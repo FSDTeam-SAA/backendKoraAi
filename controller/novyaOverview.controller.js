@@ -49,7 +49,8 @@ export const getOverview = catchAsync(async (req, res) => {
   const mrr = mrrAgg[0]?.mrr || 0;
 
   const degraded = services.filter((s) => s.status !== "operational");
-  const avgUptime = services.length ? services.reduce((s, x) => s + (x.uptime30d ?? 100), 0) / services.length : 100;
+  const measuredServices = services.filter((s) => Number.isFinite(s.uptime30d));
+  const avgUptime = measuredServices.length ? measuredServices.reduce((s, x) => s + x.uptime30d, 0) / measuredServices.length : null;
 
   // usage ≥ 90% of included → expansion candidates
   const expansion = nearLimit.filter((u) => u.metrics.some((m) => m.included > 0 && m.used / m.included >= 0.9)).length;
@@ -63,7 +64,7 @@ export const getOverview = catchAsync(async (req, res) => {
     kpis: {
       monthlyRevenue: { value: mrr, currency: "EUR", changePct: prev ? Math.round(((cur - prev) / prev) * 1000) / 10 : 0 },
       activeOrganizations: { value: activeOrgs, onboarding: onboardingOrgs },
-      platformHealth: { uptimePct: Math.round(avgUptime * 100) / 100, status: degraded.length ? "degraded" : "operational", degradedServices: degraded.map((s) => s.name) },
+      platformHealth: { uptimePct: avgUptime === null ? null : Math.round(avgUptime * 100) / 100, status: services.length ? (degraded.length ? "degraded" : "operational") : "no telemetry", degradedServices: degraded.map((s) => s.name) },
       openEscalations: { value: openEsc, critical: criticalEsc },
     },
     revenueGrowth: { series, current: series[series.length - 1] || null },

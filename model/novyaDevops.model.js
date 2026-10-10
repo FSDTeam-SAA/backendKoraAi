@@ -16,6 +16,7 @@ export const NvService = model("NvService", {
   slo: { target: { type: Number, default: 99.9 }, current: { type: Number, default: 100 } },
   failover: { enabled: { type: Boolean, default: false }, target: String, lastTestedAt: Date },
   lastCheckAt: Date,
+  samples: [{ at: Date, latencyMs: Number, errorRate: Number }],
   owner: String,
 });
 

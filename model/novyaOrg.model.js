@@ -154,6 +154,9 @@ export const NvCustomerNote = model("NvCustomerNote", {
   author_id: oid("User"),
   authorName: String,
   text: { type: String, required: true },
+  title: { type: String, default: "" },
+  category: { type: String, enum: ["preferences", "service", "internal", "kora"], default: "internal" },
+  tags: [String],
   pinned: { type: Boolean, default: false },
 });
 
@@ -161,6 +164,11 @@ export const NvCustomerDoc = model("NvCustomerDoc", {
   customer_id: oid("Customer", { required: true, index: true }),
   name: { type: String, required: true },
   type: { type: String, default: "other" },
+  status: { type: String, enum: ["uploaded", "signed", "pending", "expired"], default: "uploaded" },
+  signedAt: Date,
+  expiresAt: Date,
+  description: String,
+  sampleContent: { type: String, select: false },
   file: { url: String, public_id: String, mime: String, sizeBytes: Number },
   uploadedBy: oid("User"),
 });

@@ -19,6 +19,8 @@ export const serviceSetStatus = catchAsync(async (req, res) => {
   const prev = s.status;
   ["status", "latencyMs", "errorRate", "uptime30d", "version"].forEach((k) => req.body[k] !== undefined && (s[k] = req.body[k]));
   s.lastCheckAt = new Date();
+  s.samples.push({ at:s.lastCheckAt,latencyMs:s.latencyMs,errorRate:s.errorRate });
+  if (s.samples.length > 120) s.samples = s.samples.slice(-120);
   await s.save();
   if (prev !== s.status && s.status !== "operational") await pushLiveEvent({ kind: "alert", text: `${s.name} ${s.status}${s.latencyMs ? ` · ${s.latencyMs} ms` : ""}`, status: "review", meta: { service: s.slug } });
   ok(res, s, "Service status updated");
@@ -34,8 +36,10 @@ export const testFailover = catchAsync(async (req, res) => {
 });
 export const systemHealth = catchAsync(async (req, res) => {
   const [services, incidents, deploys] = await Promise.all([NvService.find().sort({ name: 1 }).lean(), NvIncident.find({ status: { $ne: "resolved" } }).sort({ startedAt: -1 }).lean(), NvDeployment.find().sort({ createdAt: -1 }).limit(5).populate("environment_id", "name").lean()]);
-  const worst = services.some((s) => s.status === "outage") ? "outage" : services.some((s) => s.status === "degraded") ? "degraded" : "operational";
-  ok(res, { status: worst, services, openIncidents: incidents, recentDeployments: deploys, avgUptime: services.length ? Math.round((services.reduce((s, x) => s + x.uptime30d, 0) / services.length) * 100) / 100 : 100 }, "System health");
+  const worst = !services.length ? "no telemetry" : services.some((s) => s.status === "outage") ? "outage" : services.some((s) => s.status === "degraded") ? "degraded" : "operational";
+  const measured = services.filter(s => s.lastCheckAt && Number.isFinite(s.uptime30d));
+  const pulse = services.flatMap(s => (s.samples || []).map(p => ({ ...p, service:s.name }))).filter(p=>p.at>=new Date(Date.now()-3600000)).sort((a,b)=>new Date(a.at)-new Date(b.at));
+  ok(res, { status: worst, services, pulse, openIncidents: incidents, recentDeployments: deploys, avgUptime: measured.length ? Math.round((measured.reduce((s, x) => s + x.uptime30d, 0) / measured.length) * 100) / 100 : null }, "System health");
 });
 
 // ═════════ Incidents ═════════

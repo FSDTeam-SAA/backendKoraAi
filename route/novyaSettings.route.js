@@ -2,7 +2,8 @@ import express from "express";
 import * as s from "../controller/novyaSettings.controller.js";
 import { requirePermission } from "../utils/novyaPermissions.js";
 const r = express.Router();
-const set = requirePermission("settings.write");
+const set = (req,res,next) => requirePermission(/^\/(security|api-keys)(\/|$)|\/rotate-secret$/.test(req.path) ? "settings.administer" : "settings.write")(req,res,next);
+r.use((req, res, next) => req.method === "GET" ? requirePermission(req.path.startsWith("/audit") ? "audit.read" : "settings.read")(req, res, next) : next());
 
 r.get("/", s.getSettings);
 r.get("/kora/routing", s.koraRouting);
@@ -31,8 +32,9 @@ r.put("/integrations/:provider", set, s.integrationUpsert);
 r.post("/integrations/:provider/disconnect", set, s.integrationDisconnect);
 
 r.get("/privacy-requests", s.privacyList);
-r.post("/privacy-requests", s.privacyCreate);
-r.patch("/privacy-requests/:id", s.privacyUpdate);
+r.get("/privacy-requests/:id", s.privacyGet);
+r.post("/privacy-requests", set, s.privacyCreate);
+r.patch("/privacy-requests/:id", set, s.privacyUpdate);
 
 r.get("/audit", s.auditList);
 r.get("/audit/export", requirePermission("audit.export"), s.auditExport);

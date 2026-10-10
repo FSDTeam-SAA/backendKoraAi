@@ -1,9 +1,16 @@
 import express from "express";
-import upload from "../middleware/multer.middleware.js";
+import upload from "../middleware/novyaUpload.middleware.js";
 import * as k from "../controller/novyaKora.controller.js";
+import { requirePermission } from "../utils/novyaPermissions.js";
 const r = express.Router();
+r.use((req,res,next)=>{
+  if (/\/actions\/[^/]+\/decision$/.test(req.path)) return next();
+  return requirePermission(req.method === "GET" ? "kora.read" : req.method === "DELETE" ? "kora.administer" : "kora.write")(req,res,next);
+});
 
 r.post("/chat", k.chat);
+r.get("/summary", k.workspaceSummary);
+r.get("/share-targets", k.conversationShareTargets);
 r.get("/conversations", k.listConversations);
 r.get("/conversations/:id", k.getConversation);
 r.patch("/conversations/:id", k.updateConversation);
@@ -18,7 +25,7 @@ r.delete("/folders/:id", k.deleteFolder);
 
 r.get("/investigations", k.investigationCrud.list);
 r.post("/investigations", k.startInvestigation);
-r.get("/investigations/:id", k.investigationCrud.get);
+r.get("/investigations/:id", k.getInvestigation);
 r.patch("/investigations/:id", k.investigationCrud.update);
 r.post("/investigations/:id/follow-up", k.investigationFollowUp);
 r.post("/investigations/:id/watch", k.toggleWatchInvestigation);
@@ -32,16 +39,18 @@ r.get("/actions", k.actionCrud.list);
 r.get("/actions/summary", k.actionsSummary);
 r.post("/actions", k.proposeAction);
 r.get("/actions/:id", k.actionCrud.get);
-r.post("/actions/:id/decision", k.decideAction);
+r.post("/actions/:id/decision", requirePermission("approvals.approve"), k.decideAction);
 
 r.get("/brain", k.brainOverview);
 r.get("/brain/knowledge", k.listKnowledge);
-r.post("/brain/knowledge", k.addKnowledge);
+r.post("/brain/knowledge", requirePermission("kora.write"), k.addKnowledge);
 r.get("/brain/knowledge/:id", k.getKnowledge);
-r.patch("/brain/knowledge/:id", k.updateKnowledge);
-r.delete("/brain/knowledge/:id", k.deleteKnowledge);
+r.patch("/brain/knowledge/:id", requirePermission("kora.write"), k.updateKnowledge);
+r.delete("/brain/knowledge/:id", requirePermission("kora.write"), k.deleteKnowledge);
 r.get("/brain/sources", k.listKnowledgeSources);
-r.post("/brain/import", upload.single("file"), k.importKnowledge);
+r.post("/brain/sources/manual",requirePermission("kora.write"),k.addManualSource);
+r.post("/brain/sources/url", requirePermission("kora.write"), k.addUrlSource);
+r.post("/brain/import", requirePermission("kora.write"), upload.single("file"), k.importKnowledge);
 r.post("/brain/suggest", k.generateSuggestions);
 r.post("/brain/suggestions/review", k.reviewSuggestions);
 

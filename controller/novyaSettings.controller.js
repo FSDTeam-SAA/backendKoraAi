@@ -24,7 +24,7 @@ export const updateSection = catchAsync(async (req, res) => {
   const before = snapshot(d)[section];
   const body = { ...req.body };
   if (section === "branding") delete body.domains; // domains are managed through the domains endpoints
-  if (section === "security" && body.mfaRequired === false && req.query.confirm !== "true") throw new AppError(400, "Disabling MFA requires ?confirm=true");
+  if (section === "security" && d.security.mfaRequired && body.mfaRequired === false && req.query.confirm !== "true") throw new AppError(400, "Disabling MFA requires ?confirm=true");
   if (section === "kora" && body.dataPolicy?.trainOnData === true) throw new AppError(400, "Training on customer data cannot be enabled from the console");
   Object.entries(body).forEach(([k, v]) => d.set(`${section}.${k}`, v));
   d.lastUpdatedBy = req.user._id;
@@ -101,6 +101,8 @@ export const removeBrandDomain = catchAsync(async (req, res) => { const d = awai
 export const apiKeyList = catchAsync(async (req, res) => { const { data, meta } = await paginate(NvApiKey, req.query.status ? { status: req.query.status } : {}, req.query); ok(res, data, "API keys", { meta }); });
 export const apiKeyCreate = catchAsync(async (req, res) => {
   if (!req.body.name) throw new AppError(400, "name is required");
+  if (!Array.isArray(req.body.scopes) || !req.body.scopes.length || req.body.scopes.some(scope => typeof scope !== "string" || !/^(?:\*|[a-z][a-z0-9_.:*]*)$/.test(scope))) throw new AppError(400, "At least one valid API scope is required");
+  if (req.body.expiresAt && (!Number.isFinite(new Date(req.body.expiresAt).getTime()) || new Date(req.body.expiresAt) <= new Date())) throw new AppError(400, "API key expiry must be in the future");
   const raw = `nvy_${crypto_.randomToken(32)}`;
   const k = await NvApiKey.create({ name: req.body.name, prefix: raw.slice(0, 12), hash: crypto_.sha256(raw), scopes: req.body.scopes || [], expiresAt: req.body.expiresAt, createdBy: req.user._id });
   await logAudit(req, { action: "API key created", category: "security", entityType: "NvApiKey", entityId: k._id, entityName: k.name, meta: { scopes: k.scopes } });
@@ -146,9 +148,10 @@ export const webhookRotateSecret = catchAsync(async (req, res) => { assertId(req
 export const integrationList = catchAsync(async (req, res) => { const filter = { ...searchFilter(req.query.q, ["name", "provider"]) }; ["category", "status"].forEach((k) => req.query[k] && (filter[k] = req.query[k])); const { data, meta } = await paginate(NvIntegration, filter, req.query, { sortBy: "name", sortDir: "asc" }); ok(res, data, "Integrations", { meta }); });
 export const integrationGet = catchAsync(async (req, res) => { const i = await NvIntegration.findOne({ provider: req.params.provider }); if (!i) throw new AppError(404, "Integration not found"); ok(res, i, "Integration"); });
 export const integrationUpsert = catchAsync(async (req, res) => {
-  const body = { ...req.body }; delete body.secret; delete body.apiKey; delete body.token; // secrets never stored — reference them via secretRef (env var / vault name)
+  if(!/^[a-z][a-z0-9_-]*$/i.test(req.params.provider))throw new AppError(400,"Use a valid provider key");
+  const body = Object.fromEntries(Object.entries(req.body).filter(([key])=>["name","category","status","region","config","secretRef","failover"].includes(key))); // secrets never stored — reference them via secretRef (env var / vault name)
   if (body.status === "connected") body.connectedAt = new Date();
-  const i = await NvIntegration.findOneAndUpdate({ provider: req.params.provider }, { $set: body }, { upsert: true, new: true, setDefaultsOnInsert: true });
+  const i = await NvIntegration.findOneAndUpdate({ provider: req.params.provider }, { $set: body }, { upsert: true, new: true, setDefaultsOnInsert: true,runValidators:true });
   await logAudit(req, { action: `Integration ${i.status}: ${i.provider}`, category: "config", entityType: "NvIntegration", entityId: i._id, entityName: i.provider });
   ok(res, i, "Integration saved");
 });
@@ -159,11 +162,18 @@ export const privacyList = catchAsync(async (req, res) => { const filter = {}; [
 export const privacyCreate = catchAsync(async (req, res) => { if (!req.body.kind) throw new AppError(400, "kind is required"); created(res, await NvPrivacyRequest.create({ ...req.body, request_code: genCode("DSR"), dueAt: req.body.dueAt || new Date(Date.now() + 30 * 86400000), handledBy: req.user._id }), "Privacy request logged (30-day deadline)"); });
 export const privacyUpdate = catchAsync(async (req, res) => {
   assertId(req.params.id);
-  const patch = { status: req.body.status, note: req.body.note, handledBy: req.user._id }; if (req.body.status === "completed") patch.completedAt = new Date();
-  const r = await NvPrivacyRequest.findByIdAndUpdate(req.params.id, patch, { new: true });
+  if (!["received", "in_progress", "completed", "rejected"].includes(req.body.status)) throw new AppError(400, "Invalid privacy request status");
+  const patch = { status: req.body.status, handledBy: req.user._id, completedAt: req.body.status === "completed" ? new Date() : null };
+  if (req.body.note !== undefined) patch.note = req.body.note;
+  const r = await NvPrivacyRequest.findByIdAndUpdate(req.params.id, patch, { new: true, runValidators: true });
   if (!r) throw new AppError(404, "Request not found");
   await logAudit(req, { action: `Privacy request ${r.status}`, category: "data", entityType: "NvPrivacyRequest", entityId: r._id, entityName: r.request_code });
   ok(res, r, "Privacy request updated");
+});
+export const privacyGet = catchAsync(async (req,res) => {
+  assertId(req.params.id);const request=await NvPrivacyRequest.findById(req.params.id).lean();
+  if (!request) throw new AppError(404,"Privacy request not found");
+  ok(res,request,"Privacy request");
 });
 
 // ═════════ Audit & compliance ═════════

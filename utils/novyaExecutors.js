@@ -5,6 +5,7 @@
  * Each executor: { label, risk, requiresApproval, preview(params) -> impact, execute(params, ctx) -> result }
  * ctx = { userId, req }
  */
+import { assertPermission } from "./novyaPermissions.js";
 import AppError from "../errors/AppError.js";
 import User from "../model/user.model.js";
 import Employee from "../model/employee.model.js";
@@ -18,6 +19,9 @@ import { NvRefund, NvTransaction } from "../model/novyaFinance.model.js";
 import { NvPayout, NvCommissionRule } from "../model/novyaSales.model.js";
 import { genCode } from "./novyaHelpers.js";
 import { refreshOrgHealth } from "./novyaHealth.js";
+import { NvTask } from "../model/novyaOps.model.js";
+import { NvTenantAccess } from "../model/novyaTenantAccess.model.js";
+import { validateAccessRequest } from "./novyaTenantAccess.js";
 
 const getOrg = async (id) => {
   const org = await NvOrganization.findById(id);
@@ -40,10 +44,44 @@ const note = (org, title, detail, ctx) =>
   NvOrgActivity.create({ org_id: org._id, type: "admin_action", title, detail, actor_id: ctx?.userId || null, actorName: ctx?.req?.user?.name || "System" });
 
 export const executors = {
+  grant_tenant_access:{
+    label:"Grant purpose-bound tenant access",risk:"high",requiresApproval:true,
+    async preview({grant_id}){
+      const grant=await NvTenantAccess.findById(grant_id).lean();if(!grant||grant.status!=="pending")throw new AppError(400,"Access request is no longer pending");
+      validateAccessRequest(grant);
+      return {actorId:grant.actor_id,organizationId:grant.org_id,purpose:grant.purpose,scope:grant.scope,durationMinutes:grant.durationMinutes,starts:"After independent approval",readOnly:grant.scope.endsWith(".read")};
+    },
+    async execute({grant_id},ctx){
+      await executors.grant_tenant_access.preview({grant_id});
+      const grant=await NvTenantAccess.findById(grant_id);if(String(grant.actor_id)===String(ctx.userId))throw new AppError(403,"An independent approver must grant tenant access");
+      if(!await User.exists({_id:grant.actor_id,role:"admin",isBlocked:{$ne:true}}))throw new AppError(400,"The requested staff account is inactive");
+      await assertPermission({_id:grant.actor_id},grant.scope.startsWith("live.")?(grant.scope==="live.intervene"?"live.write":"live.read"):"management.read");
+      if(grant.scope==="customer.write")await assertPermission({_id:grant.actor_id},"management.write");
+      const updated=await NvTenantAccess.findOneAndUpdate({_id:grant_id,status:"pending"},{$set:{status:"active",approvedBy:ctx.userId,approvedAt:new Date(),expiresAt:new Date(Date.now()+grant.durationMinutes*60000)}},{new:true});
+      if(!updated)throw new AppError(409,"The access request has already changed");
+      return {grantId:updated._id,scope:updated.scope,actorId:updated.actor_id,purpose:updated.purpose,expiresAt:updated.expiresAt};
+    }
+  },
+  create_operational_request: {
+    label: "Create an assigned operational request",
+    risk: "medium",
+    requiresApproval: true,
+    async preview({ requestTitle, reason, assignee_id }) {
+      const assignee = await User.findOne({ _id: assignee_id, role: "admin", isBlocked: { $ne: true } }).select("name");
+      if (!assignee) throw new AppError(400, "Select an active internal staff account");
+      if (!requestTitle?.trim() || !reason?.trim()) throw new AppError(400, "Request title and reason are required");
+      return { request: requestTitle, assignedTo: assignee.name, purpose: reason, outcome: "Creates an assigned task after approval. External changes remain pending operator execution." };
+    },
+    async execute(params, ctx) {
+      await executors.create_operational_request.preview(params);
+      const task = await NvTask.create({ task_code: genCode("TSK"), title: params.requestTitle, description: params.reason, assignee_id: params.assignee_id, assignedBy: ctx.userId, dueDate: params.dueDate || undefined, source: "workflow", priority: "high" });
+      return { taskId: task._id, taskCode: task.task_code, status: "Assigned for operator execution", externalChangeExecuted: false };
+    },
+  },
   suspend_organization: {
     label: "Suspend organization",
     risk: "high",
-    requiresApproval: false, // workflow runner already requires an explicit admin confirmation
+    requiresApproval: true, // Independent approval is required before changing access.
     async preview({ org_id, blockDashboard = true, pauseAutomations = true, keepInbound = false }) {
       const org = await getOrg(org_id);
       const users = await orgUserIds(org);

@@ -6,6 +6,10 @@ import { NvApproval, NvTask, NvWorkflowTemplate, NvWorkflowRun } from "../model/
 import { createApproval, decideApproval } from "../utils/novyaApprovals.js";
 import { getExecutor, previewExecutor } from "../utils/novyaExecutors.js";
 import { askKora } from "../utils/novyaKoraAI.js";
+import { workflowCatalog, builtInWorkflow } from "../utils/novyaWorkflowCatalog.js";
+import { canManageTeamTasks, validateTask, validateAssignee } from "../utils/novyaTasks.js";
+import { assertPermission } from "../utils/novyaPermissions.js";
+import { NvTeamMember } from "../model/novyaTeam.model.js";
 
 // ═════════ Approvals ═════════
 export const listApprovals = catchAsync(async (req, res) => {
@@ -27,7 +31,7 @@ export const approvalOverview = catchAsync(async (req, res) => {
   ]);
   const approved = decided.filter((d) => ["approved", "executed"].includes(d.status)).length;
   const avgMs = decided.length ? decided.reduce((s, d) => s + (new Date(d.decision.at) - new Date(d.createdAt)), 0) / decided.length : 0;
-  ok(res, { byPriority, byType, recent, approvalRatePct: decided.length ? Math.round((approved / decided.length) * 1000) / 10 : 0, avgResponseHours: Math.round((avgMs / 3600000) * 10) / 10, requestsToday: todayCount }, "Approval overview");
+  ok(res, { byPriority, byType, recent, approvalRatePct: decided.length ? Math.round((approved / decided.length) * 1000) / 10 : 0, avgResponseHours: decided.length ? Math.round((avgMs / 3600000) * 10) / 10 : null, requestsToday: todayCount }, "Approval overview");
 });
 
 export const getApproval = catchAsync(async (req, res) => {
@@ -53,7 +57,7 @@ export const decide = catchAsync(async (req, res) => {
   assertId(req.params.id);
   const a = await NvApproval.findById(req.params.id);
   if (!a) throw new AppError(404, "Approval not found");
-  const out = await decideApproval(a, { decision: req.body.decision === "reject" ? "reject" : "approve", note: req.body.note, user: req.user, req });
+  const out = await decideApproval(a, { decision: req.body.decision, note: req.body.note, user: req.user, req });
   await logAudit(req, { action: `Approval ${out.status}`, category: "access", entityType: "NvApproval", entityId: a._id, entityName: a.title, meta: out.execution });
   ok(res, out, `Approval ${out.status}`);
 });
@@ -61,11 +65,15 @@ export const decide = catchAsync(async (req, res) => {
 /** POST /novya/approvals/bulk { ids:[], decision } */
 export const bulkDecide = catchAsync(async (req, res) => {
   const { ids = [], decision } = req.body;
+  if(!["approve","reject"].includes(decision))throw new AppError(400,"Decision must be approve or reject");
+  if(!Array.isArray(ids)||!ids.length||ids.length>50)throw new AppError(400,"Select between 1 and 50 requests");
+  ids.forEach(id=>assertId(id));
   const results = [];
   for (const id of ids) {
     try { const a = await NvApproval.findById(id); if (a) results.push({ id, status: (await decideApproval(a, { decision, user: req.user, req })).status }); }
     catch (e) { results.push({ id, error: e.message }); }
   }
+  await logAudit(req,{action:`Bulk approval decision: ${decision}`,category:"access",entityType:"NvApproval",meta:{results}});
   ok(res, results, "Bulk decision processed");
 });
 
@@ -83,30 +91,44 @@ export const askKoraAboutApproval = catchAsync(async (req, res) => {
 const taskCrud = makeCrud(NvTask, {
   label: "Task", searchFields: ["title", "description", "task_code"], filterFields: ["status", "priority", "assignee_id", "org_id"], codeField: "task_code", codePrefix: "TSK",
   populate: [{ path: "assignee_id", select: "name email" }],
-  beforeCreate: (b, req) => ({ ...b, assignedBy: req.user._id, assignee_id: b.assignee_id || req.user._id }),
-  beforeUpdate: (b, doc) => (b.status === "done" && doc.status !== "done" ? { ...b, completedAt: new Date() } : b),
+  allowed: ["title","description","status","priority","assignee_id","dueDate","labels","subtasks","links"],
+  scope: req=>req.teamTaskManager?{}:{assignee_id:req.user._id},
+  beforeCreate: async (b, req) => { validateTask(b); return {...b,source:"manual",assignedBy:req.user._id,assignee_id:await validateAssignee(b,req),completedAt:b.status==="done"?new Date():undefined}; },
+  beforeUpdate: async (b, doc, req) => { validateTask(b); if(b.assignee_id!==undefined)await validateAssignee(b,req,doc); return b.status!==undefined?{...b,completedAt:b.status==="done"?(doc.completedAt||new Date()):null}:b; },
 });
-export const taskList = taskCrud.list; export const taskGet = taskCrud.get; export const taskCreate = taskCrud.create; export const taskUpdate = taskCrud.update; export const taskDelete = taskCrud.remove;
+const taskHandler = handler => catchAsync(async(req,res,next)=>{req.teamTaskManager=await canManageTeamTasks(req.user);return handler(req,res,next);});
+export const taskList = taskHandler(taskCrud.list); export const taskGet = taskHandler(taskCrud.get); export const taskCreate = taskCrud.create; export const taskUpdate = taskHandler(taskCrud.update); export const taskDelete = taskHandler(taskCrud.remove);
 
 export const myTasks = catchAsync(async (req, res) => {
   const filter = { assignee_id: req.user._id, ...(req.query.status ? { status: req.query.status } : {}) };
   const { data, meta } = await paginate(NvTask, filter, { limit: 100, ...req.query }, { sortBy: "dueDate", sortDir: "asc" });
   const counts = await NvTask.aggregate([{ $match: { assignee_id: req.user._id } }, { $group: { _id: "$status", n: { $sum: 1 } } }]);
-  ok(res, data, "My tasks", { meta: { ...meta, counts: Object.fromEntries(counts.map((c) => [c._id, c.n])) } });
+  const todayStart=new Date();todayStart.setHours(0,0,0,0);const todayEnd=new Date(todayStart);todayEnd.setDate(todayEnd.getDate()+1);
+  const [dueToday,overdue]=await Promise.all([NvTask.countDocuments({assignee_id:req.user._id,status:{$ne:"done"},dueDate:{$gte:todayStart,$lt:todayEnd}}),NvTask.countDocuments({assignee_id:req.user._id,status:{$ne:"done"},dueDate:{$lt:new Date(),$ne:null}})]);
+  ok(res, data, "My tasks", { meta: { ...meta, counts: Object.fromEntries(counts.map((c) => [c._id, c.n])), dueToday, overdue } });
 });
 
 export const teamTasks = catchAsync(async (req, res) => {
+  await assertPermission(req.user,"tasks.team.read","tasks.team.write","team.read","team.write");
   const from = req.query.from ? new Date(req.query.from) : daysAgo(7); const to = req.query.to ? new Date(req.query.to) : new Date(Date.now() + 7 * 86400000);
-  const rows = await NvTask.find({ dueDate: { $gte: from, $lte: to } }).populate("assignee_id", "name").lean();
+  if(!Number.isFinite(from.getTime())||!Number.isFinite(to.getTime())||to<=from||to-from>366*86400000)throw new AppError(400,"A valid team task date range is required");
+  const members=await NvTeamMember.find({status:{$in:["active","invited","on_leave"]},...(req.query.department_id?{department_id:req.query.department_id}:{})}).populate("role_id","name slug").select("user_id name title role_id department_id").lean();
+  const visible=members.filter(member=>req.query.view!=="leaders"||/lead|manager|head|director/i.test(`${member.title} ${member.role_id?.name??""}`));
+  const filter={dueDate:{$gte:from,$lt:to}};
+  if(req.query.view==="leaders"||req.query.department_id)filter.assignee_id={$in:visible.map(member=>member.user_id).filter(Boolean)};
+  const rows = await NvTask.find(filter).populate("assignee_id", "name").lean();
   const by = {};
-  rows.forEach((t) => { const k = t.assignee_id?.name || "Unassigned"; (by[k] ||= []).push(t); });
-  const workload = await NvTask.aggregate([{ $match: { status: { $ne: "done" } } }, { $group: { _id: "$assignee_id", open: { $sum: 1 }, overdue: { $sum: { $cond: [{ $lt: ["$dueDate", new Date()] }, 1, 0] } } } }, { $lookup: { from: "users", localField: "_id", foreignField: "_id", as: "u" } }]);
-  ok(res, { byAssignee: by, workload: workload.map((w) => ({ user_id: w._id, name: w.u[0]?.name || "Unassigned", open: w.open, overdue: w.overdue })) }, "Team tasks");
+  visible.forEach(member=>{if(member.user_id)by[String(member.user_id)]=[];});
+  rows.forEach((t) => { const k = String(t.assignee_id?._id||"unassigned"); (by[k] ||= []).push(t); });
+  const workload = await NvTask.aggregate([{ $match: { status: { $ne: "done" } } }, { $group: { _id: "$assignee_id", open: { $sum: 1 }, overdue: { $sum: { $cond: [{ $and: [{ $ne: ["$dueDate", null] }, { $lt: ["$dueDate", new Date()] }] }, 1, 0] } } } }, { $lookup: { from: "users", localField: "_id", foreignField: "_id", as: "u" } }]);
+  ok(res, { byAssignee: by, members:visible.map(member=>({user_id:member.user_id,name:member.name,title:member.title})),workload: workload.map((w) => ({ user_id: w._id, name: w.u[0]?.name || "Unassigned", open: w.open, overdue: w.overdue })) }, "Team tasks");
 });
 
 export const addTaskComment = catchAsync(async (req, res) => {
   assertId(req.params.id);
-  const t = await NvTask.findByIdAndUpdate(req.params.id, { $push: { comments: { author_id: req.user._id, authorName: req.user.name, text: req.body.text } } }, { new: true });
+  if(!req.body.text?.trim())throw new AppError(400,"Comment text is required");
+  const scope=await canManageTeamTasks(req.user)?{}:{assignee_id:req.user._id};
+  const t = await NvTask.findOneAndUpdate({_id:req.params.id,...scope}, { $push: { comments: { author_id: req.user._id, authorName: req.user.name, text: req.body.text.trim() } } }, { new: true });
   if (!t) throw new AppError(404, "Task not found");
   ok(res, t, "Comment added");
 });
@@ -114,7 +136,9 @@ export const addTaskComment = catchAsync(async (req, res) => {
 // ═════════ Workflows (guided runner) ═════════
 export const listTemplates = catchAsync(async (req, res) => {
   const filter = { active: true, ...(req.query.category ? { category: req.query.category } : {}) };
-  const rows = await NvWorkflowTemplate.find(filter).sort({ category: 1, popular: -1, name: 1 }).lean();
+  const persisted = await NvWorkflowTemplate.find().lean();
+  const overridden = new Set(persisted.map(t => t.key));
+  const rows = [...persisted, ...workflowCatalog.filter(t => !overridden.has(t.key))].filter(t => t.active && (!req.query.category || t.category === req.query.category)).sort((a,b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
   const grouped = rows.reduce((a, t) => ((a[t.category] ||= []).push(t), a), {});
   ok(res, { templates: rows, grouped }, "Workflow library");
 });
@@ -123,7 +147,9 @@ export const templateCrud = makeCrud(NvWorkflowTemplate, { label: "Workflow temp
 /** POST /novya/workflows/runs { template_key, input } → creates a draft run + impact preview (step 2: "Review impact") */
 export const startRun = catchAsync(async (req, res) => {
   const { template_key, input = {}, note } = req.body;
-  const tpl = await NvWorkflowTemplate.findOne({ key: template_key, active: true });
+  const persisted = await NvWorkflowTemplate.findOne({ key: template_key });
+  const tpl = persisted || builtInWorkflow(template_key);
+  if (tpl && !tpl.active) throw new AppError(404, "Workflow template is inactive");
   if (!tpl) throw new AppError(404, "Workflow template not found");
   const missing = (tpl.fields || []).filter((f) => f.required && (input[f.name] === undefined || input[f.name] === "")).map((f) => f.name);
   if (missing.length) throw new AppError(400, `Missing required fields: ${missing.join(", ")}`);
@@ -136,12 +162,15 @@ export const updateRun = catchAsync(async (req, res) => {
   assertId(req.params.id);
   const run = await NvWorkflowRun.findById(req.params.id);
   if (!run) throw new AppError(404, "Run not found");
+  if(String(run.initiatedBy)!==String(req.user._id))throw new AppError(403,"Only the workflow initiator can change its inputs");
   if (!["draft", "review"].includes(run.status)) throw new AppError(400, `Run is ${run.status}`);
-  const tpl = await NvWorkflowTemplate.findOne({ key: run.template_key });
+  const tpl = await NvWorkflowTemplate.findOne({ key: run.template_key }) || builtInWorkflow(run.template_key);
+  if (!tpl?.active) throw new AppError(404, "Workflow template is unavailable");
   if (req.body.input) { run.input = { ...run.input, ...req.body.input }; run.impact = await previewExecutor(tpl.executor, run.input); run.markModified("input"); }
   if (req.body.note !== undefined) run.note = req.body.note;
-  await run.save();
-  ok(res, run, "Run updated (draft saved)");
+  const updated=await NvWorkflowRun.findOneAndUpdate({_id:run._id,initiatedBy:req.user._id,status:{$in:["draft","review"]}},{$set:{input:run.input,impact:run.impact,note:run.note}},{new:true});
+  if(!updated)throw new AppError(409,"This run was confirmed while you were editing");
+  ok(res, updated, "Run updated (draft saved)");
 });
 
 /** POST /novya/workflows/runs/:id/confirm — step 3. Executes now, or creates an Approval when the template requires it */
@@ -149,12 +178,19 @@ export const confirmRun = catchAsync(async (req, res) => {
   assertId(req.params.id);
   const run = await NvWorkflowRun.findById(req.params.id);
   if (!run) throw new AppError(404, "Run not found");
+  if(String(run.initiatedBy)!==String(req.user._id))throw new AppError(403,"Only the workflow initiator can confirm this run");
   if (!["draft", "review"].includes(run.status)) throw new AppError(400, `Run already ${run.status}`);
-  const tpl = await NvWorkflowTemplate.findOne({ key: run.template_key });
+  const tpl = await NvWorkflowTemplate.findOne({ key: run.template_key }) || builtInWorkflow(run.template_key);
+  if (!tpl?.active) throw new AppError(404, "Workflow template is unavailable");
   const executor = { kind: tpl.executor, params: { ...run.input, reason: run.input.reason || run.note } };
+  run.impact=await previewExecutor(executor.kind,executor.params);
+  const claim=await NvWorkflowRun.updateOne({_id:run._id,status:{$in:["draft","review"]}},{$set:{status:"running",currentStep:3}});
+  if(!claim.matchedCount)throw new AppError(409,"Another request has already confirmed this workflow");
   run.currentStep = 3;
-  if (tpl.requiresApproval) {
-    const approval = await createApproval({ type: "workflow", title: tpl.name, description: run.note, entityType: "NvWorkflowRun", entity_id: run._id, user: req.user, source: "workflow", executor, run_id: run._id, priority: getExecutor(tpl.executor).risk === "high" ? "high" : "medium" });
+  if (tpl.requiresApproval || getExecutor(tpl.executor).requiresApproval || getExecutor(tpl.executor).risk === "high") {
+    let approval;
+    try { approval = await createApproval({ type: "workflow", title: tpl.name, description: run.note, entityType: "NvWorkflowRun", entity_id: run._id, user: req.user, source: "workflow", executor, run_id: run._id, priority: getExecutor(tpl.executor).risk === "high" ? "high" : "medium" }); }
+    catch(error){run.status="failed";run.error=error.message;await run.save();throw error;}
     run.status = "awaiting_approval"; run.approval_id = approval._id;
   } else {
     run.status = "running"; await run.save();
@@ -168,9 +204,14 @@ export const confirmRun = catchAsync(async (req, res) => {
 
 export const cancelRun = catchAsync(async (req, res) => {
   assertId(req.params.id);
-  const run = await NvWorkflowRun.findOneAndUpdate({ _id: req.params.id, status: { $in: ["draft", "review", "awaiting_approval"] } }, { status: "cancelled" }, { new: true });
+  const current=await NvWorkflowRun.findOne({_id:req.params.id,initiatedBy:req.user._id});
+  if(!current)throw new AppError(404,"Your workflow run was not found");
+  if(current.status==="awaiting_approval"&&current.approval_id){
+    const cancelled=await NvApproval.updateOne({_id:current.approval_id,status:"pending"},{$set:{status:"cancelled"}});
+    if(!cancelled.matchedCount)throw new AppError(409,"The approval has already been decided; the run cannot be cancelled");
+  }
+  const run = await NvWorkflowRun.findOneAndUpdate({ _id: req.params.id,initiatedBy:req.user._id,status: { $in: ["draft", "review", "awaiting_approval"] } }, { status: "cancelled" }, { new: true });
   if (!run) throw new AppError(400, "Run cannot be cancelled");
-  if (run.approval_id) await NvApproval.updateOne({ _id: run.approval_id, status: "pending" }, { status: "cancelled" });
   ok(res, run, "Run cancelled");
 });
 
@@ -196,5 +237,5 @@ export const workflowInsights = catchAsync(async (req, res) => {
   ]);
   const okRuns = runs.filter((r) => r.status === "completed");
   const avgMs = okRuns.length ? okRuns.reduce((s, r) => s + (new Date(r.completedAt) - new Date(r.createdAt)), 0) / okRuns.length : 0;
-  ok(res, { executedToday: today, pendingApprovals: pending, successRatePct: runs.length ? Math.round((okRuns.length / runs.length) * 1000) / 10 : 100, avgCompletionSec: Math.round(avgMs / 1000) }, "Workflow insights");
+  ok(res, { startedToday: today, pendingApprovals: pending, successRatePct: runs.length ? Math.round((okRuns.length / runs.length) * 1000) / 10 : null, avgCompletionSec: okRuns.length?Math.round(avgMs / 1000):null }, "Workflow insights");
 });

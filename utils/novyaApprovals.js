@@ -9,6 +9,7 @@ import { runExecutor, getExecutor } from "./novyaExecutors.js";
 import { NvLiveEvent } from "../model/novyaLive.model.js";
 import { createNotifications } from "./notification.service.js";
 import { genCode } from "./novyaHelpers.js";
+import { NvTenantAccess } from "../model/novyaTenantAccess.model.js";
 
 /** Create a pending approval (optionally linked to an action / workflow run / payout...) */
 export const createApproval = async ({ type = "other", title, description = "", entityType, entity_id, entityName, org_id, user, source = "user", priority = "medium", executor, action_id, run_id, risk, dueAt }) => {
@@ -26,7 +27,14 @@ export const createApproval = async ({ type = "other", title, description = "", 
 
 /** Approve (and execute) or reject. Single code path used by Approvals, Kora actions, workflows, escalations, payouts. */
 export const decideApproval = async (approval, { decision, note = "", user, req, executeNow = true }) => {
+  if (!["approve", "reject"].includes(decision)) throw new AppError(400, "Decision must be approve or reject");
   if (approval.status !== "pending") throw new AppError(400, `Approval already ${approval.status}`);
+  if (decision === "approve" && String(approval.requestedBy_id?._id || approval.requestedBy_id) === String(user?._id)) throw new AppError(403, "The requester cannot approve their own action; an independent approver is required");
+  // Claim the pending decision before execution so parallel clicks cannot run an action twice.
+  if (approval._id) {
+    const claim = await NvApproval.updateOne({ _id:approval._id,status:"pending" }, { $set:{ status:decision === "reject" ? "rejected" : "approved",decision:{ by:user?._id,at:new Date(),note } } });
+    if (!claim.matchedCount) throw new AppError(409, "Another administrator has already decided this request");
+  }
   approval.decision = { by: user?._id, at: new Date(), note };
 
   if (decision === "reject") {
@@ -60,6 +68,7 @@ export const decideApproval = async (approval, { decision, note = "", user, req,
 /** Push approval outcome to the objects that created it */
 const cascade = async (a, status) => {
   const executed = status === "executed";
+  if(a.entityType==="NvTenantAccess"&&a.entity_id&&status==="rejected")await NvTenantAccess.updateOne({_id:a.entity_id,status:"pending"},{$set:{status:"rejected"}});
   if (a.action_id) {
     await NvAction.findByIdAndUpdate(a.action_id, {
       status: executed ? "executed" : status === "rejected" ? "rejected" : status === "failed" ? "failed" : "approved",

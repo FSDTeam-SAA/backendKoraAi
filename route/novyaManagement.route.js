@@ -1,6 +1,12 @@
 import express from "express";
 import * as m from "../controller/novyaManagement.controller.js";
+import { requirePermission } from "../utils/novyaPermissions.js";
+import upload from "../middleware/novyaUpload.middleware.js";
 const r = express.Router();
+r.use((req, res, next) => requirePermission(req.method === "GET" ? "management.read" : req.method === "DELETE" ? "management.administer" : "management.write")(req, res, next));
+r.get("/users", m.userDirectory);
+r.get("/activity", m.managementActivity);
+r.get("/users/:id", m.userDirectoryRecord);
 
 r.get("/organizations", m.orgList);
 r.get("/organizations/overview", m.orgOverview);
@@ -40,11 +46,17 @@ r.patch("/invoices/:id", m.invoiceCrud.update);
 r.post("/invoices/:id/mark-paid", m.markInvoicePaid);
 
 r.get("/customers", m.customerList);
+r.post("/customers", m.customerCreate);
 r.get("/customers/:id", m.customerRecord);
 r.patch("/customers/:id", m.customerUpdate);
 r.get("/customers/:id/appointments", m.customerAppointments);
-r.get("/customers/:id/notes", m.customerNotes);
-r.post("/customers/:id/notes", m.customerAddNote);
-r.delete("/customers/:id/notes/:noteId", m.customerDeleteNote);
-r.get("/customers/:id/documents", m.customerDocs);
+r.patch("/customers/:id/appointments/:appointmentId", m.customerReschedule);
+r.get("/customers/:id/notes", m.customerPrivateAccess, m.customerNotes);
+r.post("/customers/:id/notes", m.customerPrivateAccess, m.customerAddNote);
+r.patch("/customers/:id/notes/:noteId", m.customerPrivateAccess, m.customerUpdateNote);
+r.delete("/customers/:id/notes/:noteId", m.customerPrivateAccess, m.customerDeleteNote);
+r.get("/customers/:id/documents", m.customerPrivateAccess, m.customerDocs);
+r.get("/customers/:id/documents/:docId/download", m.customerPrivateAccess, m.customerDownloadDoc);
+r.post("/customers/:id/documents", m.customerPrivateAccess, upload.single("file"), m.customerUploadDoc);
+r.get("/customers/:id/payments", m.customerPayments);
 export default r;

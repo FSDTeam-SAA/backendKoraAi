@@ -91,7 +91,7 @@ export const NvSettings = model("NvSettings", {
     retention: [{ kind: String, days: Number }],
     residency: { type: String, default: "EU" },
   },
-  advanced: { type: Mixed, default: {} },
+  advanced: { type: Mixed, default: () => ({ featureFlags: [], resourceLimits: {} }) },
   lastUpdatedBy: oid("User"),
 });
 
