@@ -1,0 +1,74 @@
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import mongoose from 'mongoose';
+import jwt from 'jsonwebtoken';
+import request from 'supertest';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import User from '../model/user.model.js';
+import { NvOrganization } from '../model/novyaOrg.model.js';
+import { NvLiveSession, NvLiveEvent } from '../model/novyaLive.model.js';
+import { NvChannelConversation } from '../model/novyaProvider.model.js';
+import { NvBusinessTask } from '../model/novyaBusiness.model.js';
+import { NvBusinessRequest } from '../model/novyaBusiness.model.js';
+import { protect } from '../middleware/auth.middleware.js';
+import router from '../route/businessLive.route.js';
+let db, app, owner, other, org, foreignOrg, session, conversation, token, otherToken, staffToken;
+const oldSecret = process.env.JWT_ACCESS_SECRET;
+before(async () => {
+  process.env.JWT_ACCESS_SECRET = 'isolated-business-live-tests-signing-secret';
+  db = await MongoMemoryServer.create(); await mongoose.connect(db.getUri());
+  await Promise.all(Object.values(mongoose.models).map(model => model.init()));
+  owner = await User.create({ name: 'Live Owner', email: 'live-owner@example.invalid', password: 'test-password', role: 'business_owner' });
+  other = await User.create({ name: 'Other', email: 'live-other@example.invalid', password: 'test-password', role: 'business_owner' });
+  const staff = await User.create({ name: 'Employee', email: 'live-staff@example.invalid', password: 'test-password', role: 'employee' });
+  org = await NvOrganization.create({ org_code: 'ORG-LIVE-OWN', owner_id: owner._id, name: 'Our location', status: 'active', locations: [{ name: 'Main Studio', city: 'Dhaka' }] });
+  foreignOrg = await NvOrganization.create({ org_code: 'ORG-LIVE-FOREIGN', owner_id: other._id, name: 'Other location', status: 'active' });
+  session = await NvLiveSession.create({ session_code: 'LIV-OWN', org_id: org._id, channel: 'phone', contact: { name: 'Own customer' }, location_id: org.locations[0]._id, transcript: [{ from: 'customer', text: 'Own customer question' }] });
+  await NvLiveSession.create({ session_code: 'LIV-FOREIGN', org_id: foreignOrg._id, channel: 'phone', contact: { name: 'Foreign customer' }, transcript: [{ from: 'customer', text: 'Foreign secret' }] });
+  conversation = await NvChannelConversation.create({ org_id: org._id, channel: 'whatsapp', provider: 'voice', externalId: 'own-provider-conversation', messages: [{ from: 'customer', text: 'A WhatsApp question', at: new Date() }] });
+  const sign = user => jwt.sign({ _id: String(user._id), tokenVersion: 0 }, process.env.JWT_ACCESS_SECRET);
+  token = sign(owner); otherToken = sign(other); staffToken = sign(staff);
+  app = express(); app.use(express.json()); app.use('/live', protect, router); app.use((error, _req, res, _next) => res.status(error.statusCode || 500).json({ message: error.message }));
+}, { timeout: 120000 });
+after(async () => { await mongoose.disconnect(); if (db) await db.stop(); if (oldSecret === undefined) delete process.env.JWT_ACCESS_SECRET; else process.env.JWT_ACCESS_SECRET = oldSecret; });
+const get = (path = '', bearer = token) => request(app).get(`/live${path}`).set('Authorization', `Bearer ${bearer}`);
+const act = (id, source, kind, note, bearer = token) => request(app).post(`/live/sessions/${id}/actions?source=${source}`).set('Authorization', `Bearer ${bearer}`).send({ kind, note });
+test('live overview combines owner traffic and exposes empty channels without leaking tenant data', async () => {
+  const response = await get(); assert.equal(response.status, 200, JSON.stringify(response.body));
+  assert.equal(response.body.data.kpis.active, 2); assert.equal(response.body.data.channels.length, 6);
+  assert.equal(response.body.data.channels.find(channel => channel.channel === 'email').avgDurationSec, null);
+  assert.ok(!JSON.stringify(response.body).includes('Foreign secret')); assert.ok(!JSON.stringify(response.body).includes('Foreign customer'));
+  assert.equal((await request(app).get('/live')).status, 401); assert.equal((await get('', staffToken)).status, 403);
+});
+test('location filters are validated and session transcripts remain owner-scoped', async () => {
+  const response = await get(`?location=${org.locations[0]._id}`); assert.equal(response.status, 200); assert.equal(response.body.data.sessions.length, 1);
+  assert.equal((await get(`?location=${foreignOrg._id}`)).status, 404);
+  assert.equal((await get(`/sessions/${session._id}`)).body.data.transcript[0].text, 'Own customer question');
+  assert.equal((await get(`/sessions/${session._id}`, otherToken)).status, 404);
+  const provider = await get(`/sessions/${conversation._id}?source=channel`); assert.equal(provider.status, 200); assert.equal(provider.body.data.transcript[0].text, 'A WhatsApp question'); assert.equal(provider.body.data.callControlAvailable, false);
+});
+test('handover tasks are idempotent, flags persist and notes never simulate a delivered customer reply', async () => {
+  const first = await act(conversation._id, 'channel', 'handoff', 'Please help this customer with their booking.');
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  const second = await act(conversation._id, 'channel', 'handoff', 'Please help this customer with their booking.');
+  assert.equal(second.body.data.taskId, first.body.data.taskId);
+  assert.equal(await NvBusinessTask.countDocuments({ org_id: org._id }), 1);
+  assert.equal((await act(conversation._id, 'channel', 'flag', 'Review this conversation with the owner.')).status, 200);
+  const saved = await NvChannelConversation.findById(conversation._id); assert.equal(saved.flagged, true); assert.equal(saved.messages.length, 1);
+  assert.equal((await act(session._id, 'session', 'note', 'Useful internal context for our staff.')).status, 200);
+  const own = await NvLiveSession.findById(session._id); assert.equal(own.transcript.at(-1).from, 'system'); assert.equal(own.status, 'active');
+  assert.ok(await NvLiveEvent.exists({ org_id: org._id, kind: 'team' }));
+});
+test('actions reject foreign records, unimplemented call controls and ended conversations', async () => {
+  assert.equal((await act(session._id, 'session', 'note', 'Unauthorized note on a foreign record.', otherToken)).status, 404);
+  assert.equal((await act(session._id, 'session', 'takeover', 'Attempt to take over a phone call.')).status, 400);
+  assert.equal((await act(session._id, 'session', 'note', 'short')).status, 400);
+  await NvLiveSession.updateOne({ _id: session._id }, { $set: { status: 'completed' } });
+  assert.equal((await act(session._id, 'session', 'flag', 'Review this previously completed call.')).status, 409);
+  assert.equal((await NvLiveSession.findById(session._id)).status, 'completed');
+});
+test('attention includes pending requests beyond the visible request list limit', async () => {
+  await NvBusinessRequest.insertMany(Array.from({ length: 51 }, (_, index) => ({ org_id: org._id, title: `Request ${index + 1}`, status: 'pending' })));
+  const response = await get(); assert.equal(response.status, 200); assert.equal(response.body.data.requests.length, 50); assert.ok(response.body.data.kpis.attention >= 51);
+});

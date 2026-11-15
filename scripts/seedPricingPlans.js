@@ -1,0 +1,8 @@
+import 'dotenv/config';
+import mongoose from 'mongoose';
+import SubscriptionPlan from '../model/subscriptionPlan.model.js';
+import Subscription from '../model/subscription.model.js';
+import {planCatalog} from '../utils/novyaPlanCatalog.js';
+import {ensurePlanVersion} from '../utils/novyaEntitlements.js';
+if(!process.argv.includes('--apply')){console.log(JSON.stringify({mode:'dry-run',plans:planCatalog,instructions:'Use --apply to seed approved v1 plans; subscribed immutable versions are retained.'},null,2));}
+else{await mongoose.connect(process.env.MONGO_DB_URL);try{for(const [slug,p]of Object.entries(planCatalog)){await ensurePlanVersion(slug);const old=await SubscriptionPlan.findOne({slug});const subscribed=old&&await Subscription.exists({plan_id:old._id});const targetSlug=subscribed&&old.catalogVersion!==1?`${slug}-v1`:slug;await SubscriptionPlan.findOneAndUpdate({slug:targetSlug},{$set:{canonicalSlug:slug,catalogVersion:1,name:slug[0].toUpperCase()+slug.slice(1),monthlyPrice:p.monthlyPrice,currency:p.currency,isCustom:!!p.isCustom,subtitle:'NOVYA v1',features:Object.keys(p.features).filter(k=>p.features[k]),limits:{employees:p.limits.users,customers:-1,storageGb:p.limits.storageGb,automations:p.limits.automations,aiCredits:p.limits.majorGenerations},usageItems:Object.entries(p.limits).filter(([key,value])=>value!==undefined).map(([key,amount])=>({key,label:key,type:amount===-1?'unlimited':'count',amount,unit:key})),ctaLabel:p.isCustom?'Contact Sales':'Start Free Trial'}},{upsert:true,returnDocument: 'after'});}console.log('Approved plan catalog seeded. Stripe prices must be synchronized through the plan administration API.');}finally{await mongoose.disconnect();}}

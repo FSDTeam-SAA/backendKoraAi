@@ -1,0 +1,318 @@
+{
+  "info": {
+    "name": "KoraAI Backend API",
+    "description": "Complete API collection for KoraAI - AI-powered barbershop management platform\n\nBase URL: http://localhost:5000/api/v1\n\nRoles: admin | sale_partner | business_owner | employee\n\nHow to use:\n1. Register and verify email\n2. Login to get accessToken\n3. Set accessToken in Authorization header as Bearer token",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://localhost:5000/api/v1" },
+    { "key": "accessToken", "value": "" }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }]
+  },
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        { "name": "Register", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/auth/register" }, "body": { "mode": "raw", "raw": "{\n  \"name\": \"Alex Barber\",\n  \"email\": \"alex@fademasters.com\",\n  \"password\": \"password123\",\n  \"phoneNumber\": \"+1234567890\"\n}" } } },
+        { "name": "Verify Email", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/auth/verify-email" }, "body": { "mode": "raw", "raw": "{\n  \"email\": \"alex@fademasters.com\",\n  \"otp\": \"123456\"\n}" } } },
+        { "name": "Resend OTP", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/auth/resend-otp" }, "body": { "mode": "raw", "raw": "{\n  \"email\": \"alex@fademasters.com\"\n}" } } },
+        { "name": "Login", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/auth/login" }, "body": { "mode": "raw", "raw": "{\n  \"email\": \"alex@fademasters.com\",\n  \"password\": \"password123\"\n}" } }, "event": [{ "listen": "test", "script": { "exec": ["var res = pm.response.json();", "if(res.data && res.data.accessToken){ pm.collectionVariables.set('accessToken', res.data.accessToken); }"], "type": "text/javascript" } }] },
+        { "name": "Logout", "request": { "method": "POST", "header": [], "url": { "raw": "{{base_url}}/auth/logout" } } },
+        { "name": "Refresh Token", "request": { "method": "POST", "header": [], "url": { "raw": "{{base_url}}/auth/refresh-token" } } },
+        { "name": "Forgot Password", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/auth/forgot-password" }, "body": { "mode": "raw", "raw": "{\n  \"email\": \"alex@fademasters.com\"\n}" } } },
+        { "name": "Verify Reset OTP", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/auth/verify-reset-otp" }, "body": { "mode": "raw", "raw": "{\n  \"email\": \"alex@fademasters.com\",\n  \"otp\": \"123456\"\n}" } } },
+        { "name": "Reset Password", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/auth/reset-password" }, "body": { "mode": "raw", "raw": "{\n  \"email\": \"alex@fademasters.com\",\n  \"otp\": \"123456\",\n  \"newPassword\": \"newpassword123\"\n}" } } }
+      ]
+    },
+    {
+      "name": "User",
+      "item": [
+        { "name": "Get Profile", "request": { "method": "GET", "url": { "raw": "{{base_url}}/users/profile" } } },
+        { "name": "Update Profile", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/users/profile" }, "body": { "mode": "raw", "raw": "{\n  \"name\": \"Alex Barber Updated\",\n  \"phoneNumber\": \"+9876543210\"\n}" } } },
+        { "name": "Change Password", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/users/change-password" }, "body": { "mode": "raw", "raw": "{\n  \"currentPassword\": \"password123\",\n  \"newPassword\": \"newpassword456\"\n}" } } },
+        { "name": "Upload Avatar", "request": { "method": "POST", "header": [], "url": { "raw": "{{base_url}}/users/upload-avatar" }, "body": { "mode": "formdata", "formdata": [{ "key": "avatar", "type": "file" }] } } },
+        { "name": "Delete Account", "request": { "method": "DELETE", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/users/delete-account" }, "body": { "mode": "raw", "raw": "{\n  \"password\": \"password123\"\n}" } } }
+      ]
+    },
+    {
+      "name": "Admin",
+      "item": [
+        { "name": "Get Dashboard Stats", "request": { "method": "GET", "url": { "raw": "{{base_url}}/admin/dashboard" } } },
+        { "name": "Get All Users", "request": { "method": "GET", "url": { "raw": "{{base_url}}/admin/users?page=1&limit=10&role=business_owner" } } },
+        { "name": "Get User By ID", "request": { "method": "GET", "url": { "raw": "{{base_url}}/admin/users/:id" } } },
+        { "name": "Update User Role", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/admin/users/:id/role" }, "body": { "mode": "raw", "raw": "{\n  \"role\": \"sale_partner\"\n}" } } },
+        { "name": "Suspend User", "request": { "method": "PATCH", "url": { "raw": "{{base_url}}/admin/users/:id/suspend" } } },
+        { "name": "Delete User", "request": { "method": "DELETE", "url": { "raw": "{{base_url}}/admin/users/:id" } } },
+        { "name": "Get System Activity", "request": { "method": "GET", "url": { "raw": "{{base_url}}/admin/activity?page=1&limit=10" } } },
+        { "name": "Get Platform Settings", "request": { "method": "GET", "url": { "raw": "{{base_url}}/admin/settings" } } }
+      ]
+    },
+    {
+      "name": "Sale Partners",
+      "item": [
+        { "name": "Get Partner Dashboard", "request": { "method": "GET", "url": { "raw": "{{base_url}}/partners/dashboard" } } },
+        { "name": "Create Partner", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/partners" }, "body": { "mode": "raw", "raw": "{\n  \"name\": \"John Partner\",\n  \"email\": \"john@partner.com\",\n  \"password\": \"password123\",\n  \"phoneNumber\": \"+1234567890\",\n  \"businessName\": \"John Sales Agency\",\n  \"commissionRate\": 20\n}" } } },
+        { "name": "Get All Partners", "request": { "method": "GET", "url": { "raw": "{{base_url}}/partners?page=1&limit=10" } } },
+        { "name": "Get Partner By ID", "request": { "method": "GET", "url": { "raw": "{{base_url}}/partners/:id" } } },
+        { "name": "Update Partner", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/partners/:id" }, "body": { "mode": "raw", "raw": "{\n  \"commissionRate\": 25,\n  \"tier\": \"premium\"\n}" } } },
+        { "name": "Delete Partner", "request": { "method": "DELETE", "url": { "raw": "{{base_url}}/partners/:id" } } },
+        { "name": "Get Partner Performance", "request": { "method": "GET", "url": { "raw": "{{base_url}}/partners/:id/performance" } } },
+        { "name": "Assign Territory To Partner", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/partners/:id/assign-territory" }, "body": { "mode": "raw", "raw": "{\n  \"territory_id\": \"TERRITORY_ID_HERE\"\n}" } } }
+      ]
+    },
+    {
+      "name": "Territories",
+      "item": [
+        { "name": "Create Territory", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/territories" }, "body": { "mode": "raw", "raw": "{\n  \"name\": \"Hamburg Center\",\n  \"region\": \"Hamburg, Germany\"\n}" } } },
+        { "name": "Get All Territories", "request": { "method": "GET", "url": { "raw": "{{base_url}}/territories?page=1&limit=10" } } },
+        { "name": "Get Territory By ID", "request": { "method": "GET", "url": { "raw": "{{base_url}}/territories/:id" } } },
+        { "name": "Update Territory", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/territories/:id" }, "body": { "mode": "raw", "raw": "{\n  \"name\": \"Hamburg Center Updated\",\n  \"status\": \"active\"\n}" } } },
+        { "name": "Delete Territory", "request": { "method": "DELETE", "url": { "raw": "{{base_url}}/territories/:id" } } },
+        { "name": "Get Territory Leads", "request": { "method": "GET", "url": { "raw": "{{base_url}}/territories/:id/leads?page=1&limit=10" } } }
+      ]
+    },
+    {
+      "name": "Customers",
+      "item": [
+        { "name": "Create Customer", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/customers" }, "body": { "mode": "raw", "raw": "{\n  \"name\": \"John Doe\",\n  \"email\": \"john@example.com\",\n  \"phone\": \"+49 123 456 7890\",\n  \"notes\": \"Prefers classic cuts\",\n  \"tags\": [\"VIP\", \"Regular\"]\n}" } } },
+        { "name": "Get All Customers", "request": { "method": "GET", "url": { "raw": "{{base_url}}/customers?page=1&limit=10&status=active" } } },
+        { "name": "Search Customers", "request": { "method": "GET", "url": { "raw": "{{base_url}}/customers/search?q=john" } } },
+        { "name": "Get Customer By ID", "request": { "method": "GET", "url": { "raw": "{{base_url}}/customers/:id" } } },
+        { "name": "Update Customer", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/customers/:id" }, "body": { "mode": "raw", "raw": "{\n  \"name\": \"John Doe Updated\",\n  \"tags\": [\"VIP\", \"High Value\"]\n}" } } },
+        { "name": "Delete Customer", "request": { "method": "DELETE", "url": { "raw": "{{base_url}}/customers/:id" } } },
+        { "name": "Get Customer History", "request": { "method": "GET", "url": { "raw": "{{base_url}}/customers/:id/history" } } },
+        { "name": "Import Customers", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/customers/import" }, "body": { "mode": "raw", "raw": "{\n  \"customers\": [\n    { \"name\": \"Mike Smith\", \"email\": \"mike@example.com\", \"phone\": \"+1111111111\" },\n    { \"name\": \"Sara Jones\", \"email\": \"sara@example.com\", \"phone\": \"+2222222222\" }\n  ]\n}" } } }
+      ]
+    },
+    {
+      "name": "Leads",
+      "item": [
+        { "name": "Create Lead", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/leads" }, "body": { "mode": "raw", "raw": "{\n  \"name\": \"Jessica Smith\",\n  \"email\": \"jessica@wellnessco.com\",\n  \"phone\": \"+49 176 1234567\",\n  \"company\": \"Wellness Co.\",\n  \"source\": \"website\",\n  \"estimatedValue\": 1250\n}" } } },
+        { "name": "Get All Leads", "request": { "method": "GET", "url": { "raw": "{{base_url}}/leads?page=1&limit=10&status=new" } } },
+        { "name": "Get Lead By ID", "request": { "method": "GET", "url": { "raw": "{{base_url}}/leads/:id" } } },
+        { "name": "Update Lead", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/leads/:id" }, "body": { "mode": "raw", "raw": "{\n  \"notes\": \"Interested in premium plan\",\n  \"estimatedValue\": 1500\n}" } } },
+        { "name": "Delete Lead", "request": { "method": "DELETE", "url": { "raw": "{{base_url}}/leads/:id" } } },
+        { "name": "Change Lead Status", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/leads/:id/status" }, "body": { "mode": "raw", "raw": "{\n  \"status\": \"contacted\"\n}" } } },
+        { "name": "Generate Leads (AI)", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/leads/generate" }, "body": { "mode": "raw", "raw": "{\n  \"location\": \"Hamburg, Germany\",\n  \"businessType\": \"Barbershop\",\n  \"radius\": \"10km\"\n}" } } },
+        { "name": "Convert Lead To Customer", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/leads/:id/convert" }, "body": { "mode": "raw", "raw": "{\n  \"owner_id\": \"BUSINESS_OWNER_ID_HERE\"\n}" } } }
+      ]
+    },
+    {
+      "name": "Deals",
+      "item": [
+        { "name": "Create Deal", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/deals" }, "body": { "mode": "raw", "raw": "{\n  \"customer_id\": \"CUSTOMER_ID_HERE\",\n  \"amount\": 2500,\n  \"notes\": \"Annual subscription deal\"\n}" } } },
+        { "name": "Get All Deals", "request": { "method": "GET", "url": { "raw": "{{base_url}}/deals?page=1&limit=10&status=open" } } },
+        { "name": "Get Deal By ID", "request": { "method": "GET", "url": { "raw": "{{base_url}}/deals/:id" } } },
+        { "name": "Update Deal", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/deals/:id" }, "body": { "mode": "raw", "raw": "{\n  \"amount\": 3000,\n  \"notes\": \"Updated deal amount\"\n}" } } },
+        { "name": "Delete Deal", "request": { "method": "DELETE", "url": { "raw": "{{base_url}}/deals/:id" } } },
+        { "name": "Close Deal", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/deals/:id/close" }, "body": { "mode": "raw", "raw": "{\n  \"result\": \"won\"\n}" } } }
+      ]
+    },
+    {
+      "name": "Employees",
+      "item": [
+        { "name": "Create Employee", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/employees" }, "body": { "mode": "raw", "raw": "{\n  \"name\": \"Max Williams\",\n  \"email\": \"max@fademasters.com\",\n  \"password\": \"password123\",\n  \"phoneNumber\": \"+49 176 12345678\",\n  \"position\": \"Barber\",\n  \"workingHours\": { \"start\": \"09:00\", \"end\": \"18:00\" },\n  \"daysOff\": [\"sunday\"]\n}" } } },
+        { "name": "Get All Employees", "request": { "method": "GET", "url": { "raw": "{{base_url}}/employees?page=1&limit=10" } } },
+        { "name": "Get Employee By ID", "request": { "method": "GET", "url": { "raw": "{{base_url}}/employees/:id" } } },
+        { "name": "Update Employee", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/employees/:id" }, "body": { "mode": "raw", "raw": "{\n  \"position\": \"Senior Barber\"\n}" } } },
+        { "name": "Delete Employee", "request": { "method": "DELETE", "url": { "raw": "{{base_url}}/employees/:id" } } },
+        { "name": "Get Employee Schedule", "request": { "method": "GET", "url": { "raw": "{{base_url}}/employees/:id/schedule?startDate=2025-05-01&endDate=2025-05-31" } } },
+        { "name": "Update Employee Schedule", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/employees/:id/schedule" }, "body": { "mode": "raw", "raw": "{\n  \"workingHours\": { \"start\": \"10:00\", \"end\": \"19:00\" },\n  \"daysOff\": [\"sunday\", \"monday\"]\n}" } } },
+        { "name": "Get Employee Performance", "request": { "method": "GET", "url": { "raw": "{{base_url}}/employees/:id/performance" } } },
+        { "name": "Toggle Employee Status", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/employees/:id/status" }, "body": { "mode": "raw", "raw": "{\n  \"status\": \"working\"\n}" } } }
+      ]
+    },
+    {
+      "name": "Appointments",
+      "item": [
+        { "name": "Create Appointment", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/appointments" }, "body": { "mode": "raw", "raw": "{\n  \"customer_id\": \"CUSTOMER_ID_HERE\",\n  \"employees_id\": \"EMPLOYEE_USER_ID_HERE\",\n  \"services\": [\n    { \"name\": \"Haircut\", \"duration\": 30, \"price\": 25 },\n    { \"name\": \"Beard Trim\", \"duration\": 15, \"price\": 15 }\n  ],\n  \"date_time\": \"2025-05-20T10:00:00.000Z\",\n  \"duration\": 45,\n  \"notes\": \"Customer prefers classic fade\"\n}" } } },
+        { "name": "Get All Appointments", "request": { "method": "GET", "url": { "raw": "{{base_url}}/appointments?page=1&limit=10&status=confirmed" } } },
+        { "name": "Get Today Appointments", "request": { "method": "GET", "url": { "raw": "{{base_url}}/appointments/today" } } },
+        { "name": "Get Appointments By Employee", "request": { "method": "GET", "url": { "raw": "{{base_url}}/appointments/employee/:employeeId?startDate=2025-05-01&endDate=2025-05-31" } } },
+        { "name": "Get Appointments By Customer", "request": { "method": "GET", "url": { "raw": "{{base_url}}/appointments/customer/:customerId" } } },
+        { "name": "Get Appointment By ID", "request": { "method": "GET", "url": { "raw": "{{base_url}}/appointments/:id" } } },
+        { "name": "Update Appointment", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/appointments/:id" }, "body": { "mode": "raw", "raw": "{\n  \"notes\": \"Updated notes\"\n}" } } },
+        { "name": "Cancel Appointment", "request": { "method": "PATCH", "url": { "raw": "{{base_url}}/appointments/:id/cancel" } } },
+        { "name": "Reschedule Appointment", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/appointments/:id/reschedule" }, "body": { "mode": "raw", "raw": "{\n  \"date_time\": \"2025-05-21T11:00:00.000Z\",\n  \"employees_id\": \"EMPLOYEE_USER_ID_HERE\"\n}" } } },
+        { "name": "Confirm Appointment", "request": { "method": "PATCH", "url": { "raw": "{{base_url}}/appointments/:id/confirm" } } }
+      ]
+    },
+    {
+      "name": "Free Slots",
+      "item": [
+        { "name": "Get Free Slots", "request": { "method": "GET", "url": { "raw": "{{base_url}}/free-slots?employees_id=ID&startDate=2025-05-01&endDate=2025-05-31" } } },
+        { "name": "Create Free Slot", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/free-slots" }, "body": { "mode": "raw", "raw": "{\n  \"employees_id\": \"EMPLOYEE_USER_ID_HERE\",\n  \"slot_date\": \"2025-05-20\",\n  \"start_time\": \"09:00\",\n  \"end_time\": \"10:00\"\n}" } } },
+        { "name": "Update Free Slot", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/free-slots/:id" }, "body": { "mode": "raw", "raw": "{\n  \"isBooked\": true\n}" } } },
+        { "name": "Delete Free Slot", "request": { "method": "DELETE", "url": { "raw": "{{base_url}}/free-slots/:id" } } }
+      ]
+    },
+    {
+      "name": "Calendar",
+      "item": [
+        { "name": "Get Calendar Events", "request": { "method": "GET", "url": { "raw": "{{base_url}}/calendar?startDate=2025-05-01&endDate=2025-05-31" } } },
+        { "name": "Get Calendar Insights", "request": { "method": "GET", "url": { "raw": "{{base_url}}/calendar/insights" } } },
+        { "name": "Create Calendar Event", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/calendar" }, "body": { "mode": "raw", "raw": "{\n  \"title\": \"Team Meeting\",\n  \"start_time\": \"2025-05-20T10:00:00.000Z\",\n  \"end_time\": \"2025-05-20T11:00:00.000Z\",\n  \"color\": \"#4f46e5\",\n  \"notes\": \"Monthly planning\"\n}" } } },
+        { "name": "Update Calendar Event", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/calendar/:id" }, "body": { "mode": "raw", "raw": "{\n  \"title\": \"Updated Meeting\"\n}" } } },
+        { "name": "Delete Calendar Event", "request": { "method": "DELETE", "url": { "raw": "{{base_url}}/calendar/:id" } } },
+        { "name": "Sync Google Calendar", "request": { "method": "POST", "url": { "raw": "{{base_url}}/calendar/sync" } } }
+      ]
+    },
+    {
+      "name": "Inbox",
+      "item": [
+        { "name": "Get Conversations", "request": { "method": "GET", "url": { "raw": "{{base_url}}/inbox" } } },
+        { "name": "Send Message", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/inbox" }, "body": { "mode": "raw", "raw": "{\n  \"recipientId\": \"RECIPIENT_USER_ID_HERE\",\n  \"content\": \"Hey! Just wanted to confirm our meeting tomorrow at 10 AM.\"\n}" } } },
+        { "name": "Create Group Conversation", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/inbox/group" }, "body": { "mode": "raw", "raw": "{\n  \"participantIds\": [\"USER_ID_1\", \"USER_ID_2\"],\n  \"groupName\": \"Team Planning\"\n}" } } },
+        { "name": "Get Conversation By ID", "request": { "method": "GET", "url": { "raw": "{{base_url}}/inbox/:id" } } },
+        { "name": "Mark As Read", "request": { "method": "PATCH", "url": { "raw": "{{base_url}}/inbox/:id/read" } } },
+        { "name": "Delete Message", "request": { "method": "DELETE", "url": { "raw": "{{base_url}}/inbox/:conversationId/messages/:messageId" } } },
+        { "name": "Search Messages", "request": { "method": "GET", "url": { "raw": "{{base_url}}/inbox/search?q=meeting" } } }
+      ]
+    },
+    {
+      "name": "Notifications",
+      "item": [
+        { "name": "Get Notifications", "request": { "method": "GET", "url": { "raw": "{{base_url}}/notifications?page=1&limit=20" } } },
+        { "name": "Mark Notification Read", "request": { "method": "PATCH", "url": { "raw": "{{base_url}}/notifications/:id/read" } } },
+        { "name": "Mark All Read", "request": { "method": "PATCH", "url": { "raw": "{{base_url}}/notifications/read-all" } } },
+        { "name": "Delete Notification", "request": { "method": "DELETE", "url": { "raw": "{{base_url}}/notifications/:id" } } },
+        { "name": "Send Bulk Notification", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/notifications/bulk" }, "body": { "mode": "raw", "raw": "{\n  \"recipientIds\": [\"USER_ID_1\", \"USER_ID_2\"],\n  \"title\": \"System Update\",\n  \"message\": \"Platform will be under maintenance tonight.\",\n  \"type\": \"system\"\n}" } } }
+      ]
+    },
+    {
+      "name": "Accounting",
+      "item": [
+        { "name": "Get Accounting Dashboard", "request": { "method": "GET", "url": { "raw": "{{base_url}}/accounting/dashboard" } } },
+        { "name": "Get Revenue Overview", "request": { "method": "GET", "url": { "raw": "{{base_url}}/accounting/revenue?period=month" } } },
+        { "name": "Export Invoices", "request": { "method": "GET", "url": { "raw": "{{base_url}}/accounting/export" } } },
+        { "name": "Get All Invoices", "request": { "method": "GET", "url": { "raw": "{{base_url}}/accounting?page=1&limit=10&status=pending" } } },
+        { "name": "Create Invoice", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/accounting" }, "body": { "mode": "raw", "raw": "{\n  \"customer_id\": \"CUSTOMER_ID_HERE\",\n  \"amount\": 120,\n  \"type\": \"invoice\",\n  \"dueDate\": \"2025-06-12\",\n  \"description\": \"Haircut + Beard Trim\"\n}" } } },
+        { "name": "Get Invoice By ID", "request": { "method": "GET", "url": { "raw": "{{base_url}}/accounting/:id" } } },
+        { "name": "Update Invoice", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/accounting/:id" }, "body": { "mode": "raw", "raw": "{\n  \"status\": \"paid\"\n}" } } },
+        { "name": "Delete Invoice", "request": { "method": "DELETE", "url": { "raw": "{{base_url}}/accounting/:id" } } },
+        { "name": "Record Payment", "request": { "method": "PATCH", "url": { "raw": "{{base_url}}/accounting/:id/pay" } } }
+      ]
+    },
+    {
+      "name": "Earnings",
+      "item": [
+        { "name": "Get Earnings Dashboard", "request": { "method": "GET", "url": { "raw": "{{base_url}}/earnings/dashboard" } } },
+        { "name": "Get Payouts", "request": { "method": "GET", "url": { "raw": "{{base_url}}/earnings/payouts" } } },
+        { "name": "Export Earnings Report", "request": { "method": "GET", "url": { "raw": "{{base_url}}/earnings/export" } } },
+        { "name": "Get All Earnings", "request": { "method": "GET", "url": { "raw": "{{base_url}}/earnings?page=1&limit=10" } } },
+        { "name": "Get Earning By ID", "request": { "method": "GET", "url": { "raw": "{{base_url}}/earnings/:id" } } },
+        { "name": "Request Withdrawal", "request": { "method": "POST", "url": { "raw": "{{base_url}}/earnings/withdraw" } } }
+      ]
+    },
+    {
+      "name": "Sales Analytics",
+      "item": [
+        { "name": "Get Analytics Dashboard", "request": { "method": "GET", "url": { "raw": "{{base_url}}/analytics/dashboard" } } },
+        { "name": "Get Revenue By Period", "request": { "method": "GET", "url": { "raw": "{{base_url}}/analytics/revenue?period=30d" } } },
+        { "name": "Get Partner Performance Table", "request": { "method": "GET", "url": { "raw": "{{base_url}}/analytics/partners" } } },
+        { "name": "Get Territory Performance", "request": { "method": "GET", "url": { "raw": "{{base_url}}/analytics/territories" } } },
+        { "name": "Get Sales Funnel", "request": { "method": "GET", "url": { "raw": "{{base_url}}/analytics/funnel" } } },
+        { "name": "Get Top Performers", "request": { "method": "GET", "url": { "raw": "{{base_url}}/analytics/top-performers?type=partners&limit=5" } } },
+        { "name": "Get Conversion Trends", "request": { "method": "GET", "url": { "raw": "{{base_url}}/analytics/trends" } } },
+        { "name": "Export Analytics Report", "request": { "method": "GET", "url": { "raw": "{{base_url}}/analytics/export" } } }
+      ]
+    },
+    {
+      "name": "Support Tickets",
+      "item": [
+        { "name": "Get Ticket Stats", "request": { "method": "GET", "url": { "raw": "{{base_url}}/support/stats" } } },
+        { "name": "Create Ticket", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/support" }, "body": { "mode": "raw", "raw": "{\n  \"subject\": \"Calendar not syncing\",\n  \"type\": \"technical_issue\",\n  \"priority\": \"high\",\n  \"description\": \"My calendar events are not syncing between web and mobile app.\"\n}" } } },
+        { "name": "Get All Tickets", "request": { "method": "GET", "url": { "raw": "{{base_url}}/support?page=1&limit=10&status=open" } } },
+        { "name": "Get Ticket By ID", "request": { "method": "GET", "url": { "raw": "{{base_url}}/support/:id" } } },
+        { "name": "Update Ticket", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/support/:id" }, "body": { "mode": "raw", "raw": "{\n  \"status\": \"in_progress\",\n  \"priority\": \"urgent\"\n}" } } },
+        { "name": "Close Ticket", "request": { "method": "PATCH", "url": { "raw": "{{base_url}}/support/:id/close" } } },
+        { "name": "Reply To Ticket", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/support/:id/reply" }, "body": { "mode": "raw", "raw": "{\n  \"message\": \"I have checked your account and it looks like the calendar sync was delayed. It should work now.\",\n  \"isInternal\": false\n}" } } },
+        { "name": "Assign Ticket To Agent", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/support/:id/assign" }, "body": { "mode": "raw", "raw": "{\n  \"admin_id\": \"ADMIN_USER_ID_HERE\"\n}" } } }
+      ]
+    },
+    {
+      "name": "Requests",
+      "item": [
+        { "name": "Create Request", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/requests" }, "body": { "mode": "raw", "raw": "{\n  \"type\": \"time_off\",\n  \"owner_id\": \"OWNER_USER_ID_HERE\",\n  \"dateRange\": { \"from\": \"2025-05-26\", \"to\": \"2025-05-27\" },\n  \"reason\": \"Family event out of town\"\n}" } } },
+        { "name": "Get All Requests", "request": { "method": "GET", "url": { "raw": "{{base_url}}/requests?page=1&limit=10&status=pending" } } },
+        { "name": "Get Request History", "request": { "method": "GET", "url": { "raw": "{{base_url}}/requests/history" } } },
+        { "name": "Get Request By ID", "request": { "method": "GET", "url": { "raw": "{{base_url}}/requests/:id" } } },
+        { "name": "Approve Request", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/requests/:id/approve" }, "body": { "mode": "raw", "raw": "{\n  \"adminNote\": \"Approved. Enjoy your time off.\"\n}" } } },
+        { "name": "Reject Request", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/requests/:id/reject" }, "body": { "mode": "raw", "raw": "{\n  \"adminNote\": \"Sorry, we are fully booked that week.\"\n}" } } }
+      ]
+    },
+    {
+      "name": "Approvals",
+      "item": [
+        { "name": "Get Approval Stats", "request": { "method": "GET", "url": { "raw": "{{base_url}}/approvals/stats" } } },
+        { "name": "Get Approval History", "request": { "method": "GET", "url": { "raw": "{{base_url}}/approvals/history?page=1&limit=10" } } },
+        { "name": "Bulk Approve", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/approvals/bulk" }, "body": { "mode": "raw", "raw": "{\n  \"approvalIds\": [\"ID_1\", \"ID_2\", \"ID_3\"]\n}" } } },
+        { "name": "Get Pending Approvals", "request": { "method": "GET", "url": { "raw": "{{base_url}}/approvals?page=1&limit=10&priority=high" } } },
+        { "name": "Get Approval By ID", "request": { "method": "GET", "url": { "raw": "{{base_url}}/approvals/:id" } } },
+        { "name": "Approve Item", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/approvals/:id/approve" }, "body": { "mode": "raw", "raw": "{\n  \"adminNote\": \"Approved as requested.\"\n}" } } },
+        { "name": "Reject Item", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/approvals/:id/reject" }, "body": { "mode": "raw", "raw": "{\n  \"adminNote\": \"Does not meet policy requirements.\"\n}" } } }
+      ]
+    },
+    {
+      "name": "Workflows",
+      "item": [
+        { "name": "Get Workflow Stats", "request": { "method": "GET", "url": { "raw": "{{base_url}}/workflows/stats" } } },
+        { "name": "Get Workflow History", "request": { "method": "GET", "url": { "raw": "{{base_url}}/workflows/history?page=1&limit=10" } } },
+        { "name": "Execute Workflow", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/workflows/execute" }, "body": { "mode": "raw", "raw": "{\n  \"workflowType\": \"unlock_account\",\n  \"payload\": {\n    \"userId\": \"USER_ID_HERE\",\n    \"category\": \"support_actions\"\n  }\n}" } } },
+        { "name": "Get All Workflows", "request": { "method": "GET", "url": { "raw": "{{base_url}}/workflows?page=1&limit=10" } } },
+        { "name": "Create Custom Workflow", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/workflows" }, "body": { "mode": "raw", "raw": "{\n  \"name\": \"Send Welcome Email\",\n  \"category\": \"customer_management\",\n  \"payload\": { \"template\": \"welcome\" }\n}" } } },
+        { "name": "Get Workflow By ID", "request": { "method": "GET", "url": { "raw": "{{base_url}}/workflows/:id" } } },
+        { "name": "Update Workflow", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/workflows/:id" }, "body": { "mode": "raw", "raw": "{\n  \"name\": \"Updated Workflow Name\"\n}" } } }
+      ]
+    },
+    {
+      "name": "Activity",
+      "item": [
+        { "name": "Get Activity Stats", "request": { "method": "GET", "url": { "raw": "{{base_url}}/activity/stats" } } },
+        { "name": "Filter Activity", "request": { "method": "GET", "url": { "raw": "{{base_url}}/activity/filter?type=user_action&page=1&limit=10" } } },
+        { "name": "Export Activity", "request": { "method": "GET", "url": { "raw": "{{base_url}}/activity/export" } } },
+        { "name": "Get Activity Feed", "request": { "method": "GET", "url": { "raw": "{{base_url}}/activity?page=1&limit=10" } } },
+        { "name": "Get Activity By Entity", "request": { "method": "GET", "url": { "raw": "{{base_url}}/activity/:entityType/:entityId" } } }
+      ]
+    },
+    {
+      "name": "Website",
+      "item": [
+        { "name": "Get Website Overview", "request": { "method": "GET", "url": { "raw": "{{base_url}}/website" } } },
+        { "name": "Publish Website", "request": { "method": "POST", "url": { "raw": "{{base_url}}/website/publish" } } },
+        { "name": "Get Pages", "request": { "method": "GET", "url": { "raw": "{{base_url}}/website/pages" } } },
+        { "name": "Create Page", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/website/pages" }, "body": { "mode": "raw", "raw": "{\n  \"title\": \"Our Services\",\n  \"slug\": \"services\",\n  \"status\": \"draft\"\n}" } } },
+        { "name": "Update Page", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/website/pages/:pageId" }, "body": { "mode": "raw", "raw": "{\n  \"title\": \"Our Amazing Services\",\n  \"status\": \"published\"\n}" } } },
+        { "name": "Delete Page", "request": { "method": "DELETE", "url": { "raw": "{{base_url}}/website/pages/:pageId" } } },
+        { "name": "Get Theme", "request": { "method": "GET", "url": { "raw": "{{base_url}}/website/theme" } } },
+        { "name": "Update Theme", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/website/theme" }, "body": { "mode": "raw", "raw": "{\n  \"templateName\": \"Luxury Barbershop\",\n  \"primaryColor\": \"#D4AF37\",\n  \"secondaryColor\": \"#1E1E1E\"\n}" } } },
+        { "name": "Get Booking System", "request": { "method": "GET", "url": { "raw": "{{base_url}}/website/booking" } } },
+        { "name": "Update Booking System", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/website/booking" }, "body": { "mode": "raw", "raw": "{\n  \"isEnabled\": true,\n  \"activeServices\": 6,\n  \"activeEmployees\": 4\n}" } } }
+      ]
+    },
+    {
+      "name": "Kora Go",
+      "item": [
+        { "name": "Get Overview", "request": { "method": "GET", "url": { "raw": "{{base_url}}/kora-go/overview" } } },
+        { "name": "Get Live App Activity", "request": { "method": "GET", "url": { "raw": "{{base_url}}/kora-go/live-activity" } } },
+        { "name": "Get App Requests", "request": { "method": "GET", "url": { "raw": "{{base_url}}/kora-go/app-requests" } } },
+        { "name": "Get App Settings", "request": { "method": "GET", "url": { "raw": "{{base_url}}/kora-go/settings" } } },
+        { "name": "Invite Employee", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/kora-go/invite" }, "body": { "mode": "raw", "raw": "{\n  \"employee_id\": \"EMPLOYEE_MONGO_ID_HERE\"\n}" } } },
+        { "name": "Update Employee Access", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/kora-go/:id/access" }, "body": { "mode": "raw", "raw": "{\n  \"status\": \"disabled\"\n}" } } }
+      ]
+    },
+    {
+      "name": "Kora AI Assistant",
+      "item": [
+        { "name": "Send Message to Kora", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": { "raw": "{{base_url}}/kora-assistant/message" }, "body": { "mode": "raw", "raw": "{\n  \"message\": \"Show me today's appointments\"\n}" } } },
+        { "name": "Get Conversation History", "request": { "method": "GET", "url": { "raw": "{{base_url}}/kora-assistant/history" } } },
+        { "name": "Get Smart Suggestions", "request": { "method": "GET", "url": { "raw": "{{base_url}}/kora-assistant/suggestions" } } },
+        { "name": "Clear Conversation History", "request": { "method": "DELETE", "url": { "raw": "{{base_url}}/kora-assistant/history" } } },
+        { "name": "Get Assistant Capabilities", "request": { "method": "GET", "url": { "raw": "{{base_url}}/kora-assistant/capabilities" } } }
+      ]
+    }
+  ]
+}

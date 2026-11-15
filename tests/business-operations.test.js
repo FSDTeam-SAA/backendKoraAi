@@ -1,0 +1,95 @@
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import mongoose from 'mongoose';
+import jwt from 'jsonwebtoken';
+import request from 'supertest';
+import { MongoMemoryReplSet } from 'mongodb-memory-server';
+import User from '../model/user.model.js';
+import Employee from '../model/employee.model.js';
+import Customer from '../model/customer.model.js';
+import Request from '../model/request.model.js';
+import Leave from '../model/leave.model.js';
+import { NvOrganization } from '../model/novyaOrg.model.js';
+import { NvBusinessTask, NvBusinessRequest } from '../model/novyaBusiness.model.js';
+import { BusinessTaskDetail } from '../model/businessOperations.model.js';
+import { protect } from '../middleware/auth.middleware.js';
+import router from '../route/businessOperations.route.js';
+let db, app, owner, other, employee, org, otherOrg, token, otherToken, staffToken;
+const originalSecret = process.env.JWT_ACCESS_SECRET;
+before(async () => {
+  process.env.JWT_ACCESS_SECRET = 'isolated-operations-test-secret';
+  db = await MongoMemoryReplSet.create({ replSet: { count: 1 } }); await mongoose.connect(db.getUri());
+  await Promise.all(Object.values(mongoose.models).map(model => model.init()));
+  owner = await User.create({ name: 'Operations Owner', email: 'operations-owner@example.invalid', password: 'test-password', role: 'business_owner' });
+  other = await User.create({ name: 'Other Owner', email: 'operations-other@example.invalid', password: 'test-password', role: 'business_owner' });
+  employee = await User.create({ name: 'Our Employee', email: 'operations-employee@example.invalid', password: 'test-password', role: 'employee' });
+  await Employee.create({ owner_id: owner._id, userId: employee._id });
+  org = await NvOrganization.create({ org_code: 'OPS-OUR', owner_id: owner._id, name: 'Our business', status: 'active', locations: [{ name: 'Main studio' }] });
+  otherOrg = await NvOrganization.create({ org_code: 'OPS-OTHER', owner_id: other._id, name: 'Other business', status: 'active' });
+  const sign = user => jwt.sign({ _id: String(user._id), tokenVersion: 0, auth_time: Math.floor(Date.now() / 1000) }, process.env.JWT_ACCESS_SECRET);
+  token = sign(owner); otherToken = sign(other); staffToken = sign(employee);
+  app = express(); app.use(express.json()); app.use('/operations', protect, router); app.use((error, _req, res, _next) => res.status(error.statusCode || 500).json({ message: error.message }));
+}, { timeout: 120000 });
+after(async () => { await mongoose.disconnect(); await db?.stop(); if (originalSecret === undefined) delete process.env.JWT_ACCESS_SECRET; else process.env.JWT_ACCESS_SECRET = originalSecret; });
+const call = (method, path, body, bearer = token) => { const req = request(app)[method](`/operations${path}`).set('Authorization', `Bearer ${bearer}`); return body === undefined ? req : req.send(body); };
+test('operations requires owner and isolates staff, locations and task records', async () => {
+  assert.equal((await request(app).get('/operations/context')).status, 401);
+  assert.equal((await call('get', '/context', undefined, staffToken)).status, 403);
+  const context = await call('get', '/context'); assert.equal(context.status, 200); assert.equal(context.body.data.staff.length, 2);
+  const invalid = await call('post', '/tasks', { title: 'Invalid assignment', assignee_id: other._id }); assert.equal(invalid.status, 400);
+  const invalidLocation = await call('post', '/tasks', { title: 'Invalid location', location_id: otherOrg._id }); assert.equal(invalidLocation.status, 400);
+  const foreign = await NvBusinessTask.create({ org_id: otherOrg._id, title: 'Foreign secret task' });
+  assert.equal((await call('get', `/tasks/${foreign._id}`)).status, 404);
+  assert.ok(!JSON.stringify((await call('get', '/tasks')).body).includes('Foreign secret task'));
+});
+test('task completion enforces checklist/dependencies and recurrence creates one next occurrence', async () => {
+  const dependency = await call('post', '/tasks', { title: 'Close timesheets' }); assert.equal(dependency.status, 200, JSON.stringify(dependency.body));
+  const created = await call('post', '/tasks', { title: 'Prepare payroll', assignee_id: employee._id, priority: 'high', repeat: 'weekly', dueAt: new Date(Date.now() + 86400000), dependsOn: [dependency.body.data._id], checklist: [{ title: 'Review totals', completed: false }] }); assert.equal(created.status, 200, JSON.stringify(created.body));
+  const taskId = created.body.data._id; assert.equal((await call('post', `/tasks/${taskId}/status`, { status: 'completed' })).status, 409);
+  const detail = (await call('get', `/tasks/${taskId}`)).body.data;
+  assert.equal((await call('patch', `/tasks/${taskId}/checklist`, { itemId: detail.details.checklist[0]._id, completed: true })).status, 200);
+  assert.equal((await call('post', `/tasks/${taskId}/status`, { status: 'completed' })).status, 409);
+  assert.equal((await call('post', `/tasks/${dependency.body.data._id}/status`, { status: 'completed' })).status, 200);
+  const done = await call('post', `/tasks/${taskId}/status`, { status: 'completed' }); assert.equal(done.status, 200, JSON.stringify(done.body)); assert.ok(done.body.data.nextTaskId);
+  await call('post', `/tasks/${taskId}/status`, { status: 'completed' }); assert.equal(await NvBusinessTask.countDocuments({ org_id: org._id, source: 'recurring' }), 1);
+  const nextDetail = await BusinessTaskDetail.findOne({ task_id: done.body.data.nextTaskId }); assert.equal(nextDetail.checklist[0].completed, false);
+  const comment = await call('post', `/tasks/${taskId}/comments`, { text: 'Verified payroll totals' }); assert.equal(comment.status, 200); assert.equal(comment.body.data.comments[0].text, 'Verified payroll totals');
+});
+test('task templates and attachments persist and remain inaccessible to another owner', async () => {
+  assert.equal((await call('post', '/tasks/templates', { title: 'Weekly review', checklist: [{ title: 'Review bookings' }] })).status, 200);
+  const created = await call('post', '/tasks', { title: 'Review task' }), id = created.body.data._id;
+  const upload = await request(app).post(`/operations/assets?entity=task&id=${id}`).set('Authorization', `Bearer ${token}`).attach('file', Buffer.from('Supporting evidence'), 'evidence.txt');
+  assert.equal(upload.status, 200, JSON.stringify(upload.body)); assert.equal(upload.body.data.content, undefined);
+  assert.equal((await call('get', `/assets/${upload.body.data._id}`, undefined, otherToken)).status, 404);
+  const download = await call('get', `/assets/${upload.body.data._id}`); assert.equal(download.status, 200); assert.match(download.headers['content-disposition'], /evidence.txt/);
+  const templates = (await call('get', '/tasks')).body.data.templates; assert.equal(templates.length, 1);
+});
+test('unified requests include canonical, employee and leave records without foreign data', async () => {
+  await Request.create({ owner_id: owner._id, employees_id: employee._id, type: 'time_off', reason: 'Family trip', request_id: 'OPS-EMPLOYEE-1' });
+  await Leave.create({ user: employee._id, startDate: new Date(), endDate: new Date(), leaveType: 'Casual Leave', reason: 'Personal time', totalDays: 1 });
+  await NvBusinessRequest.create({ org_id: otherOrg._id, title: 'Foreign secret request', kind: 'manual' });
+  const created = await call('post', '/requests', { title: 'Review leave overlap', reason: 'Please check coverage', requesterId: String(employee._id), category: 'Employee' }); assert.equal(created.status, 200);
+  const items = (await call('get', '/requests')).body.data.items; assert.equal(items.length, 3); assert.deepEqual(new Set(items.map(item => item.source)), new Set(['business', 'employee', 'leave']));
+  assert.ok(!JSON.stringify(items).includes('Foreign secret request'));
+  assert.equal((await call('post', `/requests/business/${created.body.data._id}/decision`, { decision: 'changes', reason: 'Add a coverage plan' })).status, 200);
+  const approved = await call('post', `/requests/business/${created.body.data._id}/decision`, { decision: 'approve', reason: 'Coverage is confirmed' }); assert.equal(approved.status, 200); assert.equal(approved.body.data.status, 'approved'); assert.equal(approved.body.data.result.executionRequired, true);
+  assert.equal((await call('post', `/requests/business/${created.body.data._id}/decision`, { decision: 'reject' })).status, 409);
+  for (const item of items.filter(row => row.source !== 'business')) { const result = await call('post', `/requests/${item.source}/${item._id}/decision`, { decision: 'approve', reason: 'Approved' }); assert.equal(result.status, 200, JSON.stringify(result.body)); assert.equal(result.body.data.status, 'approved'); }
+});
+test('manual self-approval and foreign approvals are denied; drafts are server persisted', async () => {
+  const own = await call('post', '/requests', { title: 'Owner request', reason: 'Needs independent review' });
+  assert.equal((await call('post', `/requests/business/${own.body.data._id}/decision`, { decision: 'approve' })).status, 403);
+  assert.equal((await call('get', `/requests/business/${own.body.data._id}`, undefined, otherToken)).status, 404);
+  await call('put', '/request-draft', { title: 'Draft approval', reason: 'In progress' }); assert.equal((await call('get', '/request-draft')).body.data.data.title, 'Draft approval'); assert.equal((await call('get', '/request-draft', undefined, otherToken)).body.data, null);
+});
+test('customer workflow saves revisions and atomically creates customer/follow-up exactly once', async () => {
+  const created = await call('post', '/workflows/customer', {}); assert.equal(created.status, 200); const workflow = created.body.data;
+  const data = { name: 'Sarah Miller', email: 'sarah@example.invalid', company: 'Miller Studio', contactChannel: 'email', tags: ['Business'], followUp: true, followUpAt: new Date(Date.now() + 86400000), assignee_id: String(employee._id) };
+  const saved = await call('patch', `/workflows/${workflow._id}`, { data, revision: workflow.revision, step: 3 }); assert.equal(saved.status, 200);
+  assert.equal((await call('patch', `/workflows/${workflow._id}`, { data, revision: workflow.revision, step: 2 })).status, 409);
+  const completed = await call('post', `/workflows/${workflow._id}/complete`, {}); assert.equal(completed.status, 200, JSON.stringify(completed.body)); assert.ok(completed.body.data.customer_id); assert.ok(completed.body.data.task_id);
+  await call('post', `/workflows/${workflow._id}/complete`, {}); assert.equal(await Customer.countDocuments({ owner_id: owner._id, name: data.name }), 1); assert.equal(await NvBusinessTask.countDocuments({ operationId: `workflow-follow-up-${workflow._id}` }), 1);
+  assert.equal((await call('get', `/workflows/${workflow._id}`, undefined, otherToken)).status, 404);
+  const customer = await Customer.findById(completed.body.data.customer_id); assert.match(customer.notes, /Miller Studio/);
+});

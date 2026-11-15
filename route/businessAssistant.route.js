@@ -1,0 +1,26 @@
+import express from 'express';
+import multer from 'multer';
+import AppError from '../errors/AppError.js';
+import * as assistant from '../controller/businessAssistant.controller.js';
+import { overviewChat } from '../controller/businessOverview.controller.js';
+const router = express.Router();
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024, files: 1 }, fileFilter: (_req, file, callback) => { if (!/\.(pdf|docx|txt|md)$/i.test(file.originalname)) return callback(new AppError(400, 'Use PDF, DOCX, TXT or Markdown files')); callback(null, true); } });
+router.use(assistant.assistantOwner);
+router.get('/conversations', assistant.listConversations);
+router.get('/conversations/:id', assistant.getConversation);
+router.patch('/conversations/:id', assistant.updateConversation);
+router.post('/chat', overviewChat);
+router.get('/folders', assistant.listFolders);
+router.post('/folders', assistant.createFolder);
+router.patch('/folders/:id', assistant.updateFolder);
+router.get('/knowledge/summary', assistant.knowledgeSummary);
+router.get('/knowledge', assistant.listKnowledge);
+router.post('/knowledge', assistant.createKnowledge);
+router.post('/knowledge/import', (req, res, next) => upload.single('file')(req, res, error => {
+  if (error?.code === 'LIMIT_FILE_SIZE') return next(new AppError(413, 'Documents must be 25 MB or smaller'));
+  if (error instanceof multer.MulterError) return next(new AppError(400, 'Upload one document at a time'));
+  next(error);
+}), assistant.importDocument);
+router.get('/knowledge/:id', assistant.getKnowledge);
+router.patch('/knowledge/:id', assistant.updateKnowledge);
+export default router;

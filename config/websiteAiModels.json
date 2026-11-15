@@ -1,0 +1,191 @@
+[
+  {
+    "id": "gpt-6.1-sol",
+    "provider": "openai",
+    "label": "GPT-6.1 Sol",
+    "maxTokens": 16000,
+    "roles": [
+      "code",
+      "edit"
+    ]
+  },
+  {
+    "id": "gpt-6.1-terra",
+    "provider": "openai",
+    "label": "GPT-6.1 Terra",
+    "maxTokens": 16000,
+    "roles": [
+      "code",
+      "edit"
+    ]
+  },
+  {
+    "id": "gpt-6-astra",
+    "provider": "openai",
+    "label": "GPT-6 Astra",
+    "maxTokens": 16000,
+    "roles": [
+      "code",
+      "edit"
+    ]
+  },
+  {
+    "id": "gpt-6-luna",
+    "provider": "openai",
+    "label": "GPT-6 Luna",
+    "maxTokens": 16000,
+    "roles": [
+      "code",
+      "edit"
+    ]
+  },
+  {
+    "id": "gpt-4.1",
+    "provider": "openai",
+    "label": "GPT-4.1",
+    "maxTokens": 16000,
+    "roles": [
+      "code",
+      "edit"
+    ]
+  },
+  {
+    "id": "gpt-5.6-sol",
+    "provider": "openai",
+    "label": "GPT-5.6 Sol",
+    "maxTokens": 32000,
+    "roles": [
+      "code",
+      "edit"
+    ]
+  },
+  {
+    "id": "gpt-5.6-terra",
+    "provider": "openai",
+    "label": "GPT-5.6 Terra",
+    "maxTokens": 32000,
+    "roles": [
+      "code",
+      "edit"
+    ]
+  },
+  {
+    "id": "gpt-5.6-luna",
+    "provider": "openai",
+    "label": "GPT-5.6 Luna",
+    "maxTokens": 16000,
+    "roles": [
+      "fast",
+      "edit"
+    ]
+  },
+  {
+    "id": "gpt-5.4-mini",
+    "provider": "openai",
+    "label": "GPT-5.4 mini",
+    "maxTokens": 16000,
+    "roles": [
+      "fast"
+    ]
+  },
+  {
+    "id": "claude-fable-5",
+    "provider": "anthropic",
+    "label": "Claude Fable 5",
+    "maxTokens": 32000,
+    "roles": [
+      "code",
+      "edit"
+    ]
+  },
+  {
+    "id": "claude-opus-5",
+    "provider": "anthropic",
+    "label": "Claude Opus 5",
+    "maxTokens": 32000,
+    "roles": [
+      "code",
+      "edit"
+    ]
+  },
+  {
+    "id": "claude-sonnet-5",
+    "provider": "anthropic",
+    "label": "Claude Sonnet 5",
+    "maxTokens": 32000,
+    "roles": [
+      "code",
+      "edit"
+    ]
+  },
+  {
+    "id": "claude-haiku-4-5-20251001",
+    "provider": "anthropic",
+    "label": "Claude Haiku 4.5",
+    "maxTokens": 16000,
+    "roles": [
+      "fast",
+      "edit"
+    ]
+  },
+  {
+    "id": "gemini-3.1-pro-preview",
+    "provider": "gemini",
+    "label": "Gemini 3.1 Pro",
+    "maxTokens": 32000,
+    "roles": [
+      "code",
+      "edit"
+    ]
+  },
+  {
+    "id": "gemini-3.6-flash",
+    "provider": "gemini",
+    "label": "Gemini 3.6 Flash",
+    "maxTokens": 32000,
+    "roles": [
+      "code",
+      "edit"
+    ]
+  },
+  {
+    "id": "gemini-3.5-flash-lite",
+    "provider": "gemini",
+    "label": "Gemini 3.5 Flash-Lite",
+    "maxTokens": 16000,
+    "roles": [
+      "fast"
+    ]
+  },
+  {
+    "id": "grok-build-0.1",
+    "provider": "grok",
+    "label": "Grok Build 0.1",
+    "maxTokens": 32000,
+    "roles": [
+      "code",
+      "edit"
+    ]
+  },
+  {
+    "id": "grok-4.5",
+    "provider": "grok",
+    "label": "Grok 4.5",
+    "maxTokens": 32000,
+    "roles": [
+      "code",
+      "edit"
+    ]
+  },
+  {
+    "id": "grok-4.3",
+    "provider": "grok",
+    "label": "Grok 4.3",
+    "maxTokens": 16000,
+    "roles": [
+      "code",
+      "edit",
+      "fast"
+    ]
+  }
+]

@@ -1,0 +1,38 @@
+import express from 'express';
+import catchAsync from '../utils/catchAsync.js';
+import AppError from '../errors/AppError.js';
+import {resolveTenant} from '../utils/novyaTenancy.js';
+import {effectiveEntitlements,ensurePlanVersion,downgradeBlockers} from '../utils/novyaEntitlements.js';
+import {planCatalog,addOnCatalog,launchDecisions} from '../utils/novyaPlanCatalog.js';
+import {NvUsageCounter,NvBillingPolicy,NvBillingChange} from '../model/novyaBilling.model.js';
+import Subscription from '../model/subscription.model.js';
+import {NvMembership} from '../model/novyaMembership.model.js';
+import {NvWebsite,NvAutomation,NvAsset} from '../model/novyaWorkspace.model.js';
+import {logAudit} from '../utils/novyaHelpers.js';
+import stripe,{isStripeConfigured} from '../utils/stripe.js';
+import {previewBillingChange,executeBillingChange} from '../utils/novyaBillingChanges.js';
+import {requireFreshAuth} from '../middleware/freshAuth.js';
+const router=express.Router();
+router.get('/plans',(_req,res)=>res.json({success:true,data:{plans:planCatalog,addOns:addOnCatalog,launchDecisions}}));
+router.get('/',catchAsync(async(req,res)=>{const t=await resolveTenant(req,'billing.read');const data=await effectiveEntitlements(t.org);res.json({success:true,data:{...data,usage:await NvUsageCounter.find({org_id:t.orgId}).sort({period:-1}).limit(100)}});}));
+router.put('/policy',catchAsync(async(req,res)=>{
+ const t=await resolveTenant(req,'billing.write');
+ const {onLimit='pause',monthlyCapEur=0,overageConsent=false}=req.body;
+ if(!['pause','package','overage'].includes(onLimit)||!Number.isFinite(monthlyCapEur)||monthlyCapEur<0||typeof overageConsent!=='boolean')throw new AppError(400,'Invalid usage policy');
+ if(onLimit==='overage'&&!overageConsent)throw new AppError(400,'Explicit paid overage consent required');
+ const policy=await NvBillingPolicy.findOneAndUpdate({org_id:t.orgId},{$set:{onLimit,monthlyCapEur,overageConsent,overageConsentAt:overageConsent?new Date():null,overageConsentBy:overageConsent?req.user._id:null}},{returnDocument: 'after',upsert:true,runValidators:true});
+ await logAudit(req,{action:'Billing usage policy changed',category:'finance',entityType:'NvBillingPolicy',entityId:policy._id,after:policy.toObject()});res.json({success:true,data:policy});
+}));
+router.post('/changes/preview',requireFreshAuth,catchAsync(async(req,res)=>{const t=await resolveTenant(req,'billing.write');res.json({success:true,data:await previewBillingChange(t.org,req.user,req.body)});}));
+router.post('/changes',requireFreshAuth,catchAsync(async(req,res)=>{const t=await resolveTenant(req,'billing.write');const change=await executeBillingChange(t.org,req.user,req.body.previewId);await logAudit(req,{action:'Subscription change submitted',category:'finance',entityType:'NvBillingChange',entityId:change._id});res.json({success:true,data:change});}));
+router.post('/trial',catchAsync(async(req,res)=>{
+ const t=await resolveTenant(req,'billing.write');if(!t.owner)throw new AppError(403,'Owner confirmation required');
+ const slug=req.body.planSlug||'pro';if(!planCatalog[slug]||slug==='enterprise')throw new AppError(400,'Choose a self-service plan');
+ const pv=await ensurePlanVersion(slug);
+ const current=await Subscription.findOne({owner_id:t.ownerId});
+ if(current?.trialUsed||current?.stripeSubscriptionId)throw new AppError(409,'Trial already used or a paid subscription exists');
+ const sub=await Subscription.findOneAndUpdate({owner_id:t.ownerId,trialUsed:{$ne:true}},{$set:{org_id:t.orgId,planVersion_id:pv._id,status:'trialing',trialUsed:true,trialEndsAt:new Date(Date.now()+14*86400000),currentPeriodStart:new Date(),currentPeriodEnd:new Date(Date.now()+14*86400000)}},{returnDocument: 'after',upsert:!current});
+ if(!sub)throw new AppError(409,'Trial already started');
+ await logAudit(req,{action:'14-day trial started',category:'finance',entityType:'Subscription',entityId:sub._id});res.json({success:true,data:sub});
+}));
+export default router;

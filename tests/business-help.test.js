@@ -1,0 +1,68 @@
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import mongoose from 'mongoose';
+import jwt from 'jsonwebtoken';
+import request from 'supertest';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import User from '../model/user.model.js';
+import SupportTicket from '../model/supportTicket.model.js';
+import { NvArticle } from '../model/novyaSupport.model.js';
+import { BusinessHelpFeedback } from '../model/businessHelp.model.js';
+import { protect } from '../middleware/auth.middleware.js';
+import router from '../route/businessHelp.route.js';
+let db, app, owner, other, token, otherToken, staffToken;
+const secret = process.env.JWT_ACCESS_SECRET;
+before(async () => {
+  process.env.JWT_ACCESS_SECRET = 'isolated-business-help-tests-secret';
+  db = await MongoMemoryServer.create(); await mongoose.connect(db.getUri());
+  await Promise.all(Object.values(mongoose.models).map(model => model.init()));
+  owner = await User.create({ name: 'Help Owner', email: 'help-owner@example.invalid', password: 'test-password', role: 'business_owner' });
+  other = await User.create({ name: 'Other Owner', email: 'help-other@example.invalid', password: 'test-password', role: 'business_owner' });
+  const staff = await User.create({ name: 'Staff', email: 'help-staff@example.invalid', password: 'test-password', role: 'employee' });
+  const sign = user => jwt.sign({ _id: String(user._id), tokenVersion: 0 }, process.env.JWT_ACCESS_SECRET);
+  token = sign(owner); otherToken = sign(other); staffToken = sign(staff);
+  app = express(); app.use(express.json()); app.use('/help', protect, router); app.use((error, _req, res, _next) => res.status(error.statusCode || 500).json({ message: error.message }));
+}, { timeout: 120000 });
+after(async () => { await mongoose.disconnect(); if (db) await db.stop(); if (secret === undefined) delete process.env.JWT_ACCESS_SECRET; else process.env.JWT_ACCESS_SECRET = secret; });
+const get = (path, bearer = token) => request(app).get(`/help${path}`).set('Authorization', `Bearer ${bearer}`);
+const post = (path, body, bearer = token) => request(app).post(`/help${path}`).set('Authorization', `Bearer ${bearer}`).send(body);
+test('documentation searches real guides and only published organization articles', async () => {
+  await NvArticle.create({ title: 'Organization help', body: 'Published owner article', status: 'published', audience: 'organizations' });
+  const hidden = await NvArticle.create({ title: 'Internal secret', body: 'Do not disclose', status: 'published', audience: 'internal' });
+  const draft = await NvArticle.create({ title: 'Draft secret', status: 'draft', audience: 'organizations' });
+  const list = await get('/articles'); assert.equal(list.status, 200); assert.ok(list.body.data.articles.length >= 7); assert.ok(!JSON.stringify(list.body).includes('secret'));
+  assert.equal((await get(`/articles/${hidden._id}`)).status, 404); assert.equal((await get(`/articles/${draft._id}`)).status, 404);
+  const search = await get('/articles?q=approvals'); assert.ok(search.body.data.articles.some(row => row._id === 'guide-approvals'));
+  assert.equal((await get('/articles?q=%5B')).status, 200); assert.equal((await get('/articles', staffToken)).status, 403); assert.equal((await request(app).get('/help/articles')).status, 401);
+});
+test('feedback is stored per owner and repeated votes replace the previous vote', async () => {
+  assert.equal((await post('/articles/guide-approvals/feedback', { helpful: true })).status, 200);
+  await post('/articles/guide-approvals/feedback', { helpful: false });
+  assert.equal(await BusinessHelpFeedback.countDocuments({ owner_id: owner._id }), 1);
+  assert.equal((await get('/articles/guide-approvals')).body.data.feedback, false);
+  assert.equal((await get('/articles/guide-approvals', otherToken)).body.data.feedback, null);
+  assert.equal((await post('/articles/guide-approvals/feedback', { helpful: 'yes' })).status, 400);
+});
+test('owner can create, list and reply to support requests without exposing internal replies', async () => {
+  const create = await post('/tickets', { subject: 'Calendar issue', description: 'My calendar fails to refresh.', type: 'technical_issue', priority: 'high' });
+  assert.equal(create.status, 200, JSON.stringify(create.body)); const id = create.body.data._id;
+  await SupportTicket.updateOne({ _id: id }, { $push: { replies: { sender_id: other._id, message: 'Internal secret', isInternal: true } } });
+  const detail = await get(`/tickets/${id}`); assert.equal(detail.status, 200); assert.ok(!JSON.stringify(detail.body).includes('Internal secret'));
+  assert.equal((await get('/tickets')).body.data.stats.open, 1); assert.equal((await get('/tickets', otherToken)).body.data.tickets.length, 0);
+  assert.equal((await get(`/tickets/${id}`, otherToken)).status, 404); assert.equal((await post(`/tickets/${id}/reply`, { message: 'Foreign reply' }, otherToken)).status, 404);
+  assert.equal((await post(`/tickets/${id}/reply`, { message: 'More information about the issue.' })).status, 200);
+  await SupportTicket.updateOne({ _id: id }, { $set: { status: 'closed' } });
+  assert.equal((await post(`/tickets/${id}/reply`, { message: 'Should be rejected.' })).status, 409);
+  assert.equal((await post('/tickets', { subject: ' ', description: 'Bad request' })).status, 400);
+});
+test('attachments validate file signatures and downloads require ticket ownership', async () => {
+  const pdf = Buffer.from('%PDF-1.4\nSupport attachment\n%%EOF');
+  const response = await request(app).post('/help/tickets').set('Authorization', `Bearer ${token}`).field('subject', 'Document issue').field('description', 'A document to investigate.').attach('file', pdf, { filename: 'issue.pdf', contentType: 'application/pdf' });
+  assert.equal(response.status, 200, JSON.stringify(response.body)); const id = response.body.data._id;
+  const detail = await get(`/tickets/${id}`), attachment = detail.body.data.attachments[0]; assert.equal(attachment.name, 'issue.pdf');
+  const url = `/tickets/${id}/attachments/${attachment._id}`; const download = await get(url); assert.equal(download.status, 200); assert.equal(download.headers['content-type'], 'application/pdf'); assert.deepEqual(download.body, pdf);
+  assert.equal((await get(url, otherToken)).status, 404);
+  const invalid = await request(app).post('/help/tickets').set('Authorization', `Bearer ${token}`).field('subject', 'Invalid upload').field('description', 'Bad file').attach('file', Buffer.from('not png'), { filename: 'fake.png', contentType: 'image/png' });
+  assert.equal(invalid.status, 400);
+});

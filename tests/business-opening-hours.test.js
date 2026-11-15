@@ -1,0 +1,86 @@
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import mongoose from 'mongoose';
+import jwt from 'jsonwebtoken';
+import request from 'supertest';
+import { MongoMemoryReplSet } from 'mongodb-memory-server';
+import User from '../model/user.model.js';
+import Employee from '../model/employee.model.js';
+import Customer from '../model/customer.model.js';
+import Service from '../model/service.model.js';
+import Appointment from '../model/appointment.model.js';
+import Subscription from '../model/subscription.model.js';
+import { NvOrganization } from '../model/novyaOrg.model.js';
+import { NvWebsite } from '../model/novyaWorkspace.model.js';
+import { NvAvailabilityRule, NvBookingAttempt } from '../model/novyaBooking.model.js';
+import { OwnerSettings } from '../model/businessOwnerSettings.model.js';
+import { ensurePlanVersion } from '../utils/novyaEntitlements.js';
+import { insideBusinessOpeningHours, loadBusinessOpeningHours } from '../utils/businessOpeningHours.js';
+import { protect } from '../middleware/auth.middleware.js';
+import { getAvailableSlots, createAppointment, updateAppointment } from '../controller/appointment.controller.js';
+import publicBooking from '../route/novyaPublicBooking.route.js';
+import { initSocket } from '../utils/socket.js';
+let db, app, owner, employee, customer, org, service, token, startsAt, dayKey, weekday, settings;
+const originals = { JWT_ACCESS_SECRET: process.env.JWT_ACCESS_SECRET, CUSTOMER_SESSION_SECRET: process.env.CUSTOMER_SESSION_SECRET };
+before(async () => {
+  process.env.JWT_ACCESS_SECRET = 'isolated-opening-hours-access-secret'; process.env.CUSTOMER_SESSION_SECRET = 'isolated-opening-hours-customer-secret';
+  db = await MongoMemoryReplSet.create({ replSet: { count: 1 } }); await mongoose.connect(db.getUri());
+  await Promise.all(Object.values(mongoose.models).map(model => model.init()));
+  // Stub only the notification transport; appointment persistence and booking transactions remain real.
+  initSocket({ use() {}, on() {}, to() { return { emit() {} }; } });
+  owner = await User.create({ name: 'Hours Owner', email: 'hours-owner@example.invalid', password: 'test-password', role: 'business_owner', timezone: 'UTC' });
+  employee = await User.create({ name: 'Hours Staff', email: 'hours-staff@example.invalid', password: 'test-password', role: 'employee', businessOwnerId: owner._id });
+  await Employee.create({ owner_id: owner._id, userId: employee._id, workingHours: { start: '09:00', end: '18:00' } });
+  customer = await Customer.create({ owner_id: owner._id, name: 'Booking customer' });
+  org = await NvOrganization.create({ org_code: 'ORG-HOURS', name: 'Hours business', owner_id: owner._id, status: 'active', locations: [{ name: 'Main location' }] });
+  const plan = await ensurePlanVersion('pro'); await Subscription.create({ owner_id: owner._id, org_id: org._id, planVersion_id: plan._id, status: 'active' });
+  service = await Service.create({ owner_id: owner._id, org_id: org._id, name: 'Hours service', duration: 30, price: 0, staffIds: [employee._id], locationIds: [String(org.locations[0]._id)], published: true });
+  await NvWebsite.create({ org_id: org._id, name: 'Hours booking site', publicSlug: 'hours-booking-site', status: 'published', config: { bookings: { enabled: true, leadTimeHours: 0 } } });
+  startsAt = new Date(Date.now() + 7 * 86400000); startsAt.setUTCHours(12, 0, 0, 0); dayKey = startsAt.toISOString().slice(0, 10); weekday = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][startsAt.getUTCDay()];
+  await NvAvailabilityRule.create({ org_id: org._id, location_id: String(org.locations[0]._id), staff_id: employee._id, weekday: startsAt.getUTCDay(), startMinute: 0, endMinute: 1440, timezone: 'UTC' });
+  token = jwt.sign({ _id: String(owner._id), tokenVersion: 0, auth_time: Math.floor(Date.now() / 1000) }, process.env.JWT_ACCESS_SECRET);
+  app = express(); app.use(express.json()); app.use('/public', publicBooking); app.get('/slots', protect, getAvailableSlots); app.post('/appointments', protect, createAppointment); app.put('/appointments/:id', protect, updateAppointment); app.use((error, _req, res, _next) => res.status(error.statusCode || 500).json({ message: error.message }));
+}, { timeout: 180000 });
+after(async () => { await mongoose.disconnect(); if (db) await db.stop(); for (const [key, value] of Object.entries(originals)) if (value === undefined) delete process.env[key]; else process.env[key] = value; });
+const slots = () => request(app).get(`/slots?employee=${employee._id}&date=${dayKey}&location=${org.locations[0]._id}`).set('Authorization', `Bearer ${token}`);
+const create = (startTime, endTime) => request(app).post('/appointments').set('Authorization', `Bearer ${token}`).send({ customer: customer._id, employee: employee._id, appointmentDate: dayKey, startTime, endTime, location: String(org.locations[0]._id) });
+test('timezone boundaries, closed days, midnight crossing and exact closing time are respected', () => {
+  const policy = { timezone: 'Asia/Dhaka', weekly: { wednesday: '09:00-18:00', thursday: 'closed' } };
+  assert.equal(insideBusinessOpeningHours(policy, new Date('2026-10-14T03:00Z'), new Date('2026-10-14T12:00Z')), true);
+  assert.equal(insideBusinessOpeningHours(policy, new Date('2026-10-14T02:59Z'), new Date('2026-10-14T04:00Z')), false);
+  assert.equal(insideBusinessOpeningHours(policy, new Date('2026-10-14T11:00Z'), new Date('2026-10-14T12:00:01Z')), false);
+  assert.equal(insideBusinessOpeningHours(policy, new Date('2026-10-15T04:00Z'), new Date('2026-10-15T05:00Z')), false);
+  assert.equal(insideBusinessOpeningHours(policy, new Date('2026-10-14T11:00Z'), new Date('2026-10-14T20:00Z')), false);
+});
+test('unsaved defaults preserve legacy availability and do not constrain existing businesses', async () => {
+  assert.equal(await loadBusinessOpeningHours(owner._id, org.locations[0]._id), null);
+  assert.equal(insideBusinessOpeningHours(null, new Date('2026-10-14T00:00Z'), new Date('2026-10-14T01:00Z')), true);
+  assert.deepEqual((await slots()).body.data.availableRanges, [{ startTime: '08:00', endTime: '17:00' }]);
+});
+test('saved location overrides constrain slot suggestions, appointment creation and rescheduling', async () => {
+  settings = await OwnerSettings.create({ owner_id: owner._id, sections: { hours: { [weekday]: '10:00-16:00' }, locationHours: { [String(org.locations[0]._id)]: { [weekday]: '11:00-15:00' } } } });
+  assert.deepEqual((await slots()).body.data.availableRanges, [{ startTime: '11:00', endTime: '15:00' }]);
+  assert.equal((await create('10:00', '10:30')).status, 409); assert.equal((await create('14:30', '15:30')).status, 409);
+  const accepted = await create('11:00', '11:30'); assert.equal(accepted.status, 201, JSON.stringify(accepted.body));
+  const move = await request(app).put(`/appointments/${accepted.body.data._id}`).set('Authorization', `Bearer ${token}`).send({ appointmentDate: dayKey, startTime: '15:00', endTime: '15:30' }); assert.equal(move.status, 409);
+  assert.equal((await Appointment.findById(accepted.body.data._id)).startTime, '11:00');
+});
+test('public holds and finalization recheck saved hours, including a closure after a hold', async () => {
+  const payload = { service_id: String(service._id), staff_id: String(employee._id), location_id: String(org.locations[0]._id) };
+  const denied = new Date(startsAt); denied.setUTCHours(10);
+  assert.equal((await request(app).post('/public/hours-booking-site/holds').send({ ...payload, startsAt: denied.toISOString(), operationId: 'hours-outside-operation-12345' })).status, 409);
+  const hold = await request(app).post('/public/hours-booking-site/holds').send({ ...payload, startsAt: startsAt.toISOString(), operationId: 'hours-inside-operation-12345' }); assert.equal(hold.status, 201, JSON.stringify(hold.body));
+  const booking = await NvBookingAttempt.findById(hold.body.data.attemptId); booking.status = 'verified'; booking.verifiedAt = new Date(); booking.contact = { name: 'Public guest', email: 'hours-guest@example.invalid' }; await booking.save();
+  await OwnerSettings.updateOne({ _id: settings._id }, { $set: { [`sections.locationHours.${org.locations[0]._id}.${weekday}`]: 'closed' } });
+  assert.deepEqual((await slots()).body.data.availableRanges, []);
+  const finalize = await request(app).post('/public/attempt/finalize').set('Authorization', `Bearer ${hold.body.data.token}`).send({}); assert.equal(finalize.status, 409, JSON.stringify(finalize.body));
+  assert.equal(await Appointment.countDocuments({ bookingAttempt_id: booking._id }), 0);
+});
+test('inactive or foreign location ids never expose bookable slots', async () => {
+  await OwnerSettings.updateOne({ _id: settings._id }, { $set: { [`sections.locationHours.${org.locations[0]._id}.${weekday}`]: '11:00-15:00' } });
+  await NvOrganization.updateOne({ _id: org._id }, { $set: { 'locations.0.active': false } });
+  assert.deepEqual((await slots()).body.data.availableRanges, []);
+  assert.equal((await create('12:30', '13:00')).status, 409);
+  const foreign = await loadBusinessOpeningHours(owner._id, new mongoose.Types.ObjectId()); assert.equal(foreign.disabled, true);
+});

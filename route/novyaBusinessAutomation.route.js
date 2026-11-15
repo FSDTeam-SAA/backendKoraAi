@@ -1,0 +1,14 @@
+import express from 'express';import catchAsync from '../utils/catchAsync.js';import AppError from '../errors/AppError.js';
+import {NvAutomation,NvAutomationRun} from '../model/novyaWorkspace.model.js';
+import {resolveTenant} from '../utils/novyaTenancy.js';import {effectiveEntitlements,assertEntitlement} from '../utils/novyaEntitlements.js';
+import {validateAutomation,startAutomation,executeAutomation} from '../utils/novyaAutomationRuntime.js';import {emitBusinessEvent} from '../utils/novyaAutomationRuntime.js';
+import {logAudit} from '../utils/novyaHelpers.js';
+const r=express.Router();
+r.use(catchAsync(async(req,_res,next)=>{req.tenant=await resolveTenant(req,req.method==='GET'?'automations.read':'automations.write');next();}));
+r.get('/',catchAsync(async(req,res)=>res.json({success:true,data:await NvAutomation.find({org_id:req.tenant.orgId}).limit(100)})));
+r.post('/',catchAsync(async(req,res)=>{const{entitlements}=await effectiveEntitlements(req.tenant.org);assertEntitlement(entitlements,'automations',(await NvAutomation.countDocuments({org_id:req.tenant.orgId,status:'active'}))+1);validateAutomation(req.body.steps,entitlements.plan!=='starter');const a=await NvAutomation.create({org_id:req.tenant.orgId,name:req.body.name,description:req.body.description,trigger:req.body.trigger,steps:req.body.steps,createdBy:req.user._id,status:'draft'});res.json({success:true,data:a});}));
+r.post('/:id/activate',catchAsync(async(req,res)=>{if(!req.tenant.owner||req.body.confirm!==true)throw new AppError(403,'Owner must confirm exact automation preview');const a=await NvAutomation.findOne({_id:req.params.id,org_id:req.tenant.orgId});if(!a)throw new AppError(404,'Automation not found');const{entitlements}=await effectiveEntitlements(req.tenant.org);validateAutomation(a.steps,entitlements.plan!=='starter');assertEntitlement(entitlements,'automations',(await NvAutomation.countDocuments({org_id:req.tenant.orgId,status:'active',_id:{$ne:a._id}}))+1);a.status='active';await a.save();await logAudit(req,{action:'Automation activated',entityType:'NvAutomation',entityId:a._id,meta:{version:a.version}});res.json({success:true,data:a});}));
+r.post('/:id/test',catchAsync(async(req,res)=>{const a=await NvAutomation.findOne({_id:req.params.id,org_id:req.tenant.orgId});if(!a)throw new AppError(404,'Automation not found');validateAutomation(a.steps);res.json({success:true,data:{valid:true,steps:a.steps.map(s=>({id:s.id,type:s.type,next:s.next})),sideEffectsExecuted:false}});}));
+r.post('/:id/pause',catchAsync(async(req,res)=>{const a=await NvAutomation.findOneAndUpdate({_id:req.params.id,org_id:req.tenant.orgId},{$set:{status:'paused'}},{returnDocument: 'after'});if(!a)throw new AppError(404,'Automation not found');res.json({success:true,data:a});}));
+r.get('/runs/history',catchAsync(async(req,res)=>res.json({success:true,data:await NvAutomationRun.find({org_id:req.tenant.orgId}).select('-definition').limit(100)})));
+export default r;

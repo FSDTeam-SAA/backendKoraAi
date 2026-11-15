@@ -1,0 +1,2 @@
+import {model,oid,Mixed} from '../utils/novyaModel.js';
+export const NvDomainEvent=model('NvDomainEvent',{org_id:oid('NvOrganization',{required:true}),operationId:{type:String,required:true},kind:{type:String,required:true},subjectType:String,subject_id:oid(),context:Mixed,status:{type:String,enum:['pending','processing','dispatched','failed'],default:'pending'},leaseUntil:Date,error:String},{indexes:[[{org_id:1,operationId:1},{unique:true}]]});

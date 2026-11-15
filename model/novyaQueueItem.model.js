@@ -1,0 +1,2 @@
+import {model,oid} from '../utils/novyaModel.js';
+export const NvQueueItem=model('NvQueueItem',{queue_id:oid('NvQueue',{required:true}),case_id:oid('NvCase'),conversation_id:oid('NvSupportConversation'),org_id:oid('NvOrganization'),status:{type:String,enum:['waiting','offered','accepted','active','transferred','completed','abandoned'],default:'waiting'},owner_id:oid('User'),offeredTo:oid('User'),slaDueAt:Date,history:[{actor_id:oid('User'),at:Date,reason:String,owner_id:oid('User'),status:String}]});

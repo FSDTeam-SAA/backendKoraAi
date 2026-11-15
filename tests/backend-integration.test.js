@@ -1,0 +1,54 @@
+import test,{before,after} from 'node:test';import assert from 'node:assert/strict';
+import express from 'express';import mongoose from 'mongoose';import request from 'supertest';import jwt from 'jsonwebtoken';
+import {MongoMemoryReplSet} from 'mongodb-memory-server';
+import router from '../mainroute/index.js';import globalErrorHandler from '../middleware/globalErrorHandler.js';
+import User from '../model/user.model.js';import Customer from '../model/customer.model.js';import Service from '../model/service.model.js';
+import {NvOrganization} from '../model/novyaOrg.model.js';import {NvMembership} from '../model/novyaMembership.model.js';
+import {NvWebsite} from '../model/novyaWorkspace.model.js';import {NvPlanVersion} from '../model/novyaBilling.model.js';
+import {NvBookingAttempt,NvAvailabilityRule,NvReservationBlock} from '../model/novyaBooking.model.js';
+import {NvCourseVersion,NvLearningAssignment} from '../model/novyaLearn.model.js';
+import {NvRole,NvTeamMember} from '../model/novyaTeam.model.js';
+import Subscription from '../model/subscription.model.js';import Appointment from '../model/appointment.model.js';
+import {planCatalog} from '../utils/novyaPlanCatalog.js';
+let db,app,owner,employee,org,service,ownerToken,staffToken;const originals={JWT_ACCESS_SECRET:process.env.JWT_ACCESS_SECRET,CUSTOMER_SESSION_SECRET:process.env.CUSTOMER_SESSION_SECRET};
+before(async()=>{
+ process.env.JWT_ACCESS_SECRET='test-only-access-signing-secret-32characters';process.env.CUSTOMER_SESSION_SECRET='test-only-customer-signing-secret-32characters';
+ db=await MongoMemoryReplSet.create({replSet:{count:1}});await mongoose.connect(db.getUri());
+ for(const model of Object.values(mongoose.models))await model.init();
+ app=express();app.use(express.json());app.use('/api/v1',router);app.use(globalErrorHandler);
+ owner=await User.create({name:'Owner',email:'owner@example.invalid',password:'test-password',role:'business_owner',verificationInfo:{verified:true}});
+ employee=await User.create({name:'Staff',email:'staff@example.invalid',password:'test-password',role:'admin',verificationInfo:{verified:true}});
+ org=await NvOrganization.create({org_code:'ORG-TEST',name:'Test tenant',owner_id:owner._id,status:'active',locations:[{name:'Main',active:true}]});
+ const pro=planCatalog.pro,pv=await NvPlanVersion.create({slug:'pro',version:1,price:149,currency:'eur',features:pro.features,limits:pro.limits});
+ await Subscription.create({owner_id:owner._id,org_id:org._id,status:'active',planVersion_id:pv._id,currentPeriodStart:new Date(Date.now()-86400000),currentPeriodEnd:new Date(Date.now()+30*86400000)});
+ await NvMembership.create({org_id:org._id,user_id:owner._id,role:'owner',status:'active',permissions:['*']});
+ await NvMembership.create({org_id:org._id,user_id:employee._id,role:'employee',status:'active',permissions:['calendar.read']});
+ const role=await NvRole.create({name:'Learner',slug:'learner',permissions:['learn.read']});await NvTeamMember.create({member_code:'NOV-TEST',user_id:employee._id,name:employee.name,email:employee.email,role_id:role._id,status:'active'});
+ ownerToken=jwt.sign({_id:String(owner._id),tokenVersion:0,auth_time:Math.floor(Date.now()/1000)},process.env.JWT_ACCESS_SECRET);staffToken=jwt.sign({_id:String(employee._id),tokenVersion:0},process.env.JWT_ACCESS_SECRET);
+ service=await Service.create({org_id:org._id,owner_id:owner._id,name:'Consultation',duration:30,price:50,published:true,staffIds:[employee._id],locationIds:[String(org.locations[0]._id)]});
+ await NvWebsite.create({org_id:org._id,name:'Test website',publicSlug:'test-business-public',status:'published',publishedVersion:1,config:{bookings:{enabled:true,leadTimeHours:0}}});
+}, {timeout:180000});
+after(async()=>{await mongoose.disconnect();if(db)await db.stop();for(const[k,v]of Object.entries(originals))if(v===undefined)delete process.env[k];else process.env[k]=v;});
+test('HTTP customer boundary rejects another owner and employee without customer permission',async()=>{
+ const foreign=await User.create({name:'Other',email:'other@example.invalid',password:'test-password',role:'business_owner'});
+ const c=await Customer.create({name:'Foreign',email:'same@example.invalid',owner_id:foreign._id});
+ const a=await request(app).get(`/api/v1/customers/${c._id}`).set('Authorization',`Bearer ${ownerToken}`);assert.equal(a.status,404);
+ const b=await request(app).get('/api/v1/customers').set('Authorization',`Bearer ${staffToken}`).set('x-organization-id',String(org._id));assert.equal(b.status,403);
+});
+test('concurrent overlapping holds yield one winner; finalize is idempotent',async()=>{
+ const start=new Date(Date.now()+7*86400000);start.setUTCHours(10,0,0,0);
+ await NvAvailabilityRule.create({org_id:org._id,location_id:String(org.locations[0]._id),staff_id:employee._id,weekday:start.getUTCDay(),startMinute:540,endMinute:1080,timezone:'UTC'});
+ const payload={service_id:String(service._id),staff_id:String(employee._id),location_id:String(org.locations[0]._id),startsAt:start.toISOString()};
+ const responses=await Promise.all(['operation-one-123456789012','operation-two-123456789012'].map(operationId=>request(app).post('/api/v1/public-booking/test-business-public/holds').send({...payload,operationId})));
+ assert.deepEqual(responses.map(r=>r.status).sort(),[201,409]);
+ const winner=responses.find(r=>r.status===201),a=await NvBookingAttempt.findById(winner.body.data.attemptId);a.status='verified';a.verifiedAt=new Date();a.contact={name:'Guest',email:'guest@example.invalid'};a.consent={termsAt:new Date(),marketing:false};await a.save();
+ const finalize=()=>request(app).post('/api/v1/public-booking/attempt/finalize').set('Authorization',`Bearer ${winner.body.data.token}`).send({});
+ const first=await finalize();assert.equal(first.status,200,JSON.stringify(first.body));assert.equal(first.body.data.status,'succeeded');const second=await finalize();assert.equal(second.body.data.appointmentId,first.body.data.appointmentId);assert.equal(await Appointment.countDocuments({bookingAttempt_id:a._id}),1);assert.equal(await NvReservationBlock.countDocuments({attempt_id:a._id,expiresAt:{$exists:true}}),0);
+});
+test('real learning assessment creates evidence without exposing correct answers',async()=>{
+ const c=await NvCourseVersion.create({courseKey:'security',version:1,title:'Security',status:'published',lessons:[{key:'one',title:'Intro',content:'Study'}],quiz:[{key:'q',prompt:'Choose',options:['No','Yes'],correctIndex:1}],passPercent:80});
+ const a=await NvLearningAssignment.create({learner_id:employee._id,course_id:c._id,state:'assessment_required',completedLessons:['one']});
+ const listing=await request(app).get('/api/v1/learn/courses').set('Authorization',`Bearer ${staffToken}`);assert.equal(listing.status,200);assert.equal(listing.body.data[0].quiz[0].correctIndex,undefined);
+ const result=await request(app).post(`/api/v1/learn/assignments/${a._id}/assessment`).set('Authorization',`Bearer ${staffToken}`).send({operationId:'assessment-one',answers:{q:1}});assert.equal(result.status,200,JSON.stringify(result.body));assert.equal(result.body.data.passed,true);
+ const saved=await NvLearningAssignment.findById(a._id);assert.equal(saved.state,'completed');assert.ok(saved.certificate_id);
+});
