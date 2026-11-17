@@ -11,7 +11,8 @@ import User from "../model/user.model.js";
 import { NvRole, NvTeamMember } from "../model/novyaTeam.model.js";
 import { NvQueue, NvSupportConversation } from "../model/novyaSupport.model.js";
 import { NvQueueItem } from "../model/novyaQueueItem.model.js";
-import { NvCase } from "../model/novyaKora.model.js";
+import { NvCase, NvConversation, NvInvestigation, NvAction } from "../model/novyaKora.model.js";
+import { NvPersonalMemory } from "../model/salesExperience.model.js";
 import { NvTask } from "../model/novyaOps.model.js";
 import { NvCalendarEvent } from "../model/novyaCalendar.model.js";
 import { roleCatalog } from "../utils/novyaRoleCatalog.js";
@@ -197,7 +198,72 @@ try {
       });
       eventsCreated++;
     }
-    report.data = { queues: Object.keys(queues).length, liveCreated, casesCreated, tasksCreated, eventsCreated, credentialsFile: ".env.demo-users.local" };
+    // ---------- Assistant demo data (conversations, investigations, actions, brain) ----------
+    let assistantCreated = 0;
+    const convDefs = [
+      { code: "DEMO-SUP-CNV-K1", title: "Prioritize urgent support cases", user: "Which urgent cases should I handle first today?", kora: "**Evidence:** 2 open cases in your scope; Billing correction (urgent) has the nearest SLA.\n\n**Recommended next step:** take over the Atelier König billing correction first, then prepare the Nordlicht Agency callback." },
+      { code: "DEMO-SUP-CNV-K2", title: "Resolve Helio Systems call routing", user: "Analyze the Helio Systems routing issue. What is causing it, and what should happen next?", kora: "I reviewed the customer account, call notes, routing configuration and recent activity. The issue is reproducible, but three checks remain:\n\n- 3 of 8 locations are affected\n- The routing rule differs from the approved setup\n- The customer expects a callback within 30 minutes" },
+      { code: "DEMO-SUP-CNV-K3", title: "Customer callback plan", user: "Draft a callback plan for today.", kora: "1. Atelier König at 09:00\n2. Nordlicht Agency at 11:00\n3. Follow-up notes after each call." },
+    ];
+    const convIds = {};
+    for (const c of convDefs) {
+      let doc = await NvConversation.findOne({ conv_code: c.code });
+      if (!doc) {
+        doc = await NvConversation.create({ conv_code: c.code, owner_id: ids.lead, title: c.title, messages: [{ role: "user", content: c.user }, { role: "kora", content: c.kora }], lastMessageAt: new Date() });
+        assistantCreated++;
+      }
+      convIds[c.code] = doc._id;
+    }
+    const caseBy = async (code) => (await NvCase.findOne({ case_code: code }).select("_id").lean())?._id;
+    const invDefs = [
+      { code: "DEMO-SUP-INV-01", title: "Invoice mismatch · Atelier König", subject: "Billing", summary: "Compare invoice, removed numbers and account changes across connected sources.", status: "active", caseCode: "DEMO-SUP-CASE-01" },
+      { code: "DEMO-SUP-INV-02", title: "Call routing failure · Hair & One", subject: "Voice system", summary: "Check Twilio routing, recent failures and the affected organization.", status: "active", caseCode: "DEMO-SUP-CASE-05" },
+      { code: "DEMO-SUP-INV-03", title: "2FA access failure · Nordlicht Agency", subject: "Access", summary: "Review identity, role permissions and the organization's 2FA policy.", status: "watching", caseCode: "DEMO-SUP-CASE-02" },
+      { code: "DEMO-SUP-INV-04", title: "Refund documents · Urban Glow", subject: "Billing", summary: "Verify uploaded evidence, approval state and the pending refund.", status: "completed", caseCode: "DEMO-SUP-CASE-06" },
+    ];
+    for (const i of invDefs) {
+      if (await NvInvestigation.exists({ inv_code: i.code })) continue;
+      await NvInvestigation.create({
+        inv_code: i.code, title: i.title, subjectType: "support", subjectName: i.subject, summary: i.summary, status: i.status,
+        owner_id: ids.lead, case_id: await caseBy(i.caseCode), sourcesVerified: 6, sourcesTotal: 8,
+        findings: [
+          { label: "Scope", detail: "3 of 8 locations affected", severity: "warning" },
+          { label: "Configuration check", detail: "Rules need verification", severity: "warning" },
+          { label: "Customer commitment", detail: "Callback promised within 30 minutes", severity: "info" },
+        ],
+        timeline: [{ text: "Investigation created", by: "Lena Hoffmann" }],
+      });
+      assistantCreated++;
+    }
+    const actDefs = [
+      { code: "DEMO-SUP-ACT-01", title: "Apply Helio Systems routing correction", subject: "Support analysis · Helio Systems", desc: "Verify routing scope, affected locations and approval requirements before execution.", by: "jonas", status: "pending_approval" },
+      { code: "DEMO-SUP-ACT-02", title: "Approve billing correction", subject: "Atelier König · Billing case", desc: "€38 credit for the removed numbers on the August invoice.", by: "ben", status: "pending_approval" },
+      { code: "DEMO-SUP-ACT-03", title: "Schedule Helio Systems callback", subject: "Kora chat · Customer follow-up", desc: "Create the callback, attach findings and notify the responsible supporter.", by: "lead", status: "approved" },
+      { code: "DEMO-SUP-ACT-04", title: "Send billing correction update", subject: "Kora chat · Billing case", desc: "Customer update prepared, case notes saved and callback scheduled.", by: "lead", status: "executed" },
+      { code: "DEMO-SUP-ACT-05", title: "Transfer 18 open conversations", subject: "Support · Queue handover", desc: "Move the open conversations to the evening shift with full context.", by: "lead", status: "pending_approval" },
+    ];
+    for (const a of actDefs) {
+      if (await NvAction.exists({ action_code: a.code })) continue;
+      await NvAction.create({
+        action_code: a.code, title: a.title, subjectType: "support", subjectName: a.subject, description: a.desc,
+        status: a.status, requested_by_id: ids[a.by], requestedBy: "kora", executionLevel: "approval_required",
+        executedAt: a.status === "executed" ? new Date() : undefined,
+      });
+      assistantCreated++;
+    }
+    const memDefs = [
+      ["Preferred follow-up style", "Working Style", "Short written summary after every callback, sent within 15 minutes."],
+      ["Current quarterly goals", "Goals & Priorities", "Keep first response within SLA above 95% and reduce reopened cases."],
+      ["Coaching focus", "Skills & Development", "Escalation quality and evidence-based handovers."],
+      ["Assigned queues", "Role & Responsibilities", "Billing & Payments, Login & Access, Voice & Routing."],
+      ["Escalation boundary", "Escalation & Compliance", "Credits above €250 need Finance; technical defects go to Developer Operations."],
+    ];
+    for (const [title, category, content] of memDefs) {
+      if (await NvPersonalMemory.exists({ owner_id: ids.lead, title })) continue;
+      await NvPersonalMemory.create({ owner_id: ids.lead, title, category, content, status: "confirmed", source: "Demo seed" });
+      assistantCreated++;
+    }
+    report.data = { queues: Object.keys(queues).length, liveCreated, casesCreated, tasksCreated, eventsCreated, assistantCreated, credentialsFile: ".env.demo-users.local" };
   }
   console.log(JSON.stringify(report, null, 2));
 } catch (error) {

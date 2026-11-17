@@ -16,7 +16,7 @@ import { NvOfficeDoc, NvAsset, NvCollection, NvBrandKit } from "../model/novyaWo
 import { NvArticle } from "../model/novyaSupport.model.js";
 import { NvCalendarEvent } from "../model/novyaCalendar.model.js";
 import Inbox from "../model/inbox.model.js";
-import { NvSalesPreferences as NvStaffPreferences, NvPersonalMemory, NvAuthSession } from "../model/salesExperience.model.js";
+import { NvSalesPreferences as NvStaffPreferences, NvPersonalMemory, NvAuthSession, NvSalesRequest } from "../model/salesExperience.model.js";
 import { staffContext } from "../utils/novyaStaffScope.js";
 import { genCode, assertId, logAudit } from "../utils/novyaHelpers.js";
 import { askKora } from "../utils/novyaKoraAI.js";
@@ -500,6 +500,20 @@ export function buildStaffExperienceCore({ label, koraSystem, chatContext, conte
     t.lastMessageAt = new Date();
     await t.save();
     ok(res, t);
+  }));
+
+  // ---------- Personal requests (privacy / support) ----------
+  r.get("/requests", wrap(async (req, res) =>
+    ok(res, await NvSalesRequest.find(own(req)).sort({ createdAt: -1 }).limit(100).lean())));
+  r.post("/requests", wrap(async (req, res) => {
+    if (!["support", "privacy"].includes(req.body.kind)) throw new AppError(400, "Request kind must be support or privacy");
+    ok(res, await NvSalesRequest.create({
+      kind: req.body.kind,
+      description: String(req.body.description || "").slice(0, 4000),
+      reference: String(req.body.reference || "").slice(0, 200),
+      title: text(req.body.title, "Request title", 200),
+      owner_id: req.user._id,
+    }));
   }));
 
   // ---------- Account, sessions, connections ----------

@@ -8,8 +8,8 @@ import {assess,safeCourse,certificateState,lessonState} from '../utils/novyaLear
 import {assertId,logAudit} from '../utils/novyaHelpers.js';
 const r=express.Router();
 const done=(res,data)=>res.json({success:true,data});
-r.get('/knowledge',catchAsync(async(req,res)=>done(res,await NvArticle.find({audience:'internal',status:'published'}).select('title summary category version publishedAt').limit(100).lean())));
-r.get('/courses',catchAsync(async(req,res)=>done(res,(await NvCourseVersion.find({status:'published'}).limit(100).lean()).map(safeCourse))));
+r.get('/knowledge',catchAsync(async(req,res)=>done(res,await NvArticle.find({audience:'internal',status:'published'}).select('title summary category version publishedAt updatedAt tags').sort({updatedAt:-1}).limit(200).lean())));
+r.get('/courses',catchAsync(async(req,res)=>{const q={status:'published'};if(typeof req.query.audience==='string'&&/^[a-z_]{2,30}$/.test(req.query.audience))q.$or=[{audience:req.query.audience},{audience:{$size:0}},{audience:{$exists:false}}];done(res,(await NvCourseVersion.find(q).limit(100).lean()).map(safeCourse));}));
 r.get('/courses/:id',catchAsync(async(req,res)=>{assertId(req.params.id);const course=await NvCourseVersion.findOne({_id:req.params.id,status:'published'}).lean();if(!course)throw new AppError(404,'Published course not found');done(res,safeCourse(course));}));
 r.get('/knowledge/:id',catchAsync(async(req,res)=>{assertId(req.params.id);const article=await NvArticle.findOne({_id:req.params.id,audience:'internal',status:'published'}).lean();if(!article)throw new AppError(404,'Published internal article not found');done(res,article);}));
 r.post('/courses',requirePermission('learn.administer'),catchAsync(async(req,res)=>{
