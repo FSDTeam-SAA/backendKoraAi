@@ -108,3 +108,73 @@ test("login reports staff role so other dashboards can reject the account", asyn
   assert.equal(res.body.data.staffRole, "supporter");
   assert.equal(res.body.data.scopedStaff, true);
 });
+
+test("overview and search only use the caller's scope", async () => {
+  const res = await get("/overview");
+  assert.equal(res.status, 200);
+  assert.ok(res.body.data.pulse && res.body.data.myQueue);
+  assert.equal((await get("/search?q=a")).body.data.length, 0);
+});
+
+test("investigations are private to their owner", async () => {
+  const created = await post("/investigations", { title: "Invoice mismatch", subjectName: "Billing" });
+  assert.equal(created.status, 200);
+  assert.equal((await get(`/investigations/${created.body.data._id}`, "other")).status, 404);
+  const done = await request(app).patch(`/api/v1/support-experience/investigations/${created.body.data._id}`)
+    .set("Authorization", `Bearer ${tokens.supporter}`).send({ status: "completed" });
+  assert.equal(done.status, 400, "completion requires a finding summary");
+});
+
+test("actions: no self-approval, only the direct lead decides", async () => {
+  const own = await post("/actions", { title: "Apply routing correction" });
+  assert.equal(own.status, 200);
+  const id = own.body.data._id;
+  assert.equal((await post(`/actions/${id}/approve`, {})).status, 403, "supporter cannot approve");
+  assert.equal((await post(`/actions/${id}/approve`, {}, "other")).status, 403, "peer cannot approve");
+  const leadOwn = await post("/actions", { title: "Lead's own request" }, "lead");
+  assert.equal((await post(`/actions/${leadOwn.body.data._id}/approve`, {}, "lead")).status, 409, "lead cannot self-approve");
+  const queue = await get("/actions", "lead");
+  assert.ok(queue.body.data.approvalQueue.some((a) => a._id === id));
+  const ok2 = await post(`/actions/${id}/approve`, {}, "lead");
+  assert.equal(ok2.status, 200);
+});
+
+test("tasks: supporters cannot assign to others; lead only to direct reports", async () => {
+  assert.equal((await post("/tasks", { title: "Mine" })).status, 200);
+  assert.equal((await post("/tasks", { title: "For other", assignee_id: String(other._id) })).status, 403);
+  assert.equal((await post("/tasks", { title: "For report", assignee_id: String(supporter._id) }, "lead")).status, 200);
+  assert.equal((await post("/tasks", { title: "Outside team", assignee_id: String(other._id) }, "lead")).status, 403);
+  const week = await get("/tasks/week", "lead");
+  assert.equal(week.status, 200);
+  assert.equal((await get("/tasks/week")).status, 403);
+});
+
+test("cases: lifecycle rules and waiting reason", async () => {
+  const c = (await post("/cases", { title: "Login blocked", subjectName: "Nordlicht" })).body.data;
+  assert.equal((await post(`/cases/${c._id}/state`, { status: "resolved" })).status, 400, "new cannot jump to resolved");
+  assert.equal((await post(`/cases/${c._id}/state`, { status: "triaged" })).status, 200);
+  assert.equal((await post(`/cases/${c._id}/state`, { status: "in_progress" })).status, 200);
+  assert.equal((await post(`/cases/${c._id}/state`, { status: "waiting" })).status, 400, "waiting needs a reason");
+  assert.equal((await post(`/cases/${c._id}/state`, { status: "waiting", waitingReason: "customer" })).status, 200);
+  assert.equal((await get(`/cases/${c._id}`, "other")).status, 404, "peer cannot open");
+  assert.equal((await get(`/cases/${c._id}`, "lead")).status, 200, "lead sees direct report case");
+});
+
+test("credits above the delegated limit go to Finance", async () => {
+  const small = (await post("/credits", { kind: "goodwill", amount: 50, reason: "Duplicate charge" })).body.data;
+  const big = (await post("/credits", { kind: "goodwill", amount: 180, reason: "Outage" })).body.data;
+  assert.equal((await post(`/team/credits/${small._id}/decide`, { decision: "approved" })).status, 403, "supporter cannot decide");
+  assert.equal((await post(`/team/credits/${small._id}/decide`, { decision: "approved" }, "lead")).body.data.status, "approved");
+  assert.equal((await post(`/team/credits/${big._id}/decide`, { decision: "approved" }, "lead")).body.data.status, "needs_finance");
+});
+
+test("workflows run only after confirmation and create the owning record", async () => {
+  const lib = await get("/workflows");
+  assert.equal(lib.body.data.length, 5);
+  const run = (await post("/runs", { key: "follow_up", input: { title: "Call back Atelier König" } })).body.data;
+  assert.equal(run.status, "review");
+  const done = (await post(`/runs/${run._id}/confirm`, {})).body.data;
+  assert.equal(done.status, "completed");
+  assert.equal(done.result.created[0].type, "Task");
+  assert.equal((await post(`/runs/${run._id}/confirm`, {})).status, 409, "no double execution");
+});

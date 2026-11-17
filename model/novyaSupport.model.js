@@ -104,4 +104,56 @@ export const NvContentGap = model("NvContentGap", {
   article_id: oid("NvArticle"),
   lastSeenAt: { type: Date, default: Date.now },
   source: { type: String, default: "kora" },
+  // Help Center triage (spec 47): New → Triaged → Planned/Rejected → Draft Linked → Resolved
+  category: { type: String, default: "" },
+  impact: { type: String, enum: ["low", "medium", "high"], default: "medium" },
+  triage: { type: String, enum: ["new", "triaged", "planned", "rejected", "draft_linked", "resolved"], default: "new" },
+  reason: String,
+});
+
+/** Support Team Lead · Partner Portfolio (design p112–p114): a Sales Partner's customers served by a primary supporter. */
+export const NvPartnerPortfolio = model("NvPartnerPortfolio", {
+  name: { type: String, required: true },
+  partner_id: oid("User"),
+  partnerName: String,
+  partnerRole: { type: String, default: "Growth Partner" },
+  lead_id: oid("User", { index: true }),
+  primary_id: oid("User", { index: true }),
+  secondary_id: oid("User"),
+  customers: { type: Number, default: 0 },
+  capacity: { type: Number, default: 35 },
+  bonusPerCustomer: { type: Number, default: 5 },
+  routing: { type: String, default: "Primary supporter first" },
+  fallback: { type: String, default: "Support Team Queue" },
+  status: { type: String, enum: ["healthy", "near_capacity", "needs_review", "archived"], default: "healthy" },
+  history: [{ at: { type: Date, default: Date.now }, text: String, by: String }],
+});
+
+/** Goodwill / service recovery / refund exception requested by a Supporter and decided within delegated limits (design p109, p116). */
+export const NvCreditRequest = model("NvCreditRequest", {
+  code: { type: String, unique: true },
+  kind: { type: String, enum: ["goodwill", "service_recovery", "refund_exception"], required: true },
+  amount: { type: Number, required: true, min: 0 },
+  currency: { type: String, default: "EUR" },
+  reason: { type: String, required: true },
+  case_id: oid("NvCase"),
+  customerName: String,
+  requested_by: oid("User", { index: true }),
+  status: { type: String, enum: ["pending", "approved", "rejected", "needs_finance"], default: "pending", index: true },
+  decided_by: oid("User"),
+  decidedAt: Date,
+  note: String,
+});
+
+/** Read-only diagnostic check run by a Supporter (design p62–p63). Never changes customer state. */
+export const NvDiagnosticRun = model("NvDiagnosticRun", {
+  code: { type: String, unique: true },
+  check: { type: String, required: true },
+  target: String,
+  case_id: oid("NvCase"),
+  owner_id: oid("User", { index: true }),
+  status: { type: String, enum: ["passed", "needs_approval", "action_needed", "provider_issue", "waiting_customer", "failed"], default: "passed" },
+  result: String,
+  findings: [{ label: String, detail: String, severity: { type: String, default: "info" } }],
+  metrics: Mixed,
 });

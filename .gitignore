@@ -8,8 +8,6 @@ temp_interactive_push.bat
 .env.*.local
 
 # Local credentials
-.env
-.env.*
 
 # Runtime logs
 *.log
