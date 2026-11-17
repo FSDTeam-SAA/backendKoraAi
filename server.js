@@ -46,6 +46,8 @@ const allowedOrigins = [
   "https://kora-ai-marketing-site.vercel.app",
   "https://sale-partner-dashboard-kora-ai.vercel.app", // 👈 এটা add করো
   "https://business-owner-dashboard-kora-ai.vercel.app", // 👈 এটা add করো
+  "http://localhost:3004", // supporter-dashboard
+  "http://localhost:3005", // developer-dashboard
 ];
 
 const io = new Server(server, {

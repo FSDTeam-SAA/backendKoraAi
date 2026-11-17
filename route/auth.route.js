@@ -14,7 +14,7 @@ import {
 
 import { protect } from "../middleware/auth.middleware.js";
 import {requirePermission} from '../utils/novyaPermissions.js';
-import {activateSales} from '../controller/salesActivation.controller.js';
+import {activateSales, activateStaff} from '../controller/salesActivation.controller.js';
 import {
   handleGmailCallback,
   initGmailOAuth,
@@ -33,6 +33,7 @@ router.post("/register", register);
 router.post("/verify-email", verifyEmail);
 router.post("/login", login);
 router.post('/activate-sales',activateSales);
+router.post('/activate-staff',activateStaff);
 router.post("/forget-password", forgetPassword);
 router.post("/reset-password", resetPassword);
 router.post("/verify-reset-otp", verifyResetPasswordOTP);

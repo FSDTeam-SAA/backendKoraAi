@@ -9,6 +9,7 @@ import { generateOTP } from "../utils/commonMethod.js";
 import { sendEmail } from "../utils/sendEmail.js";
 import {decryptMfa,totpCounter} from '../utils/novyaMfa.js';
 import {NvAuthSession} from '../model/salesExperience.model.js';
+import { staffSlugOf, isScopedStaff } from "../utils/staffIdentity.js";
 
 // export const register = catchAsync(async (req, res) => {
 //   const { name, email, password, confirmPassword, phoneNumber, role } = req.body;
@@ -233,6 +234,10 @@ export const login = catchAsync(async (req, res) => {
   user.refreshToken = refreshToken;
   await user.save();
 
+  // Additive fields: lets each dashboard reject staff accounts of another role
+  // (staff invited through team management carry User.role "admin").
+  const [staffRole, scopedStaff] = await Promise.all([staffSlugOf(user), isScopedStaff(user)]);
+
   sendResponse(res, {
     statusCode: 200,
     success: true,
@@ -242,6 +247,8 @@ export const login = catchAsync(async (req, res) => {
       name: user.name,
       email: user.email,
       role: user.role,
+      staffRole,
+      scopedStaff,
       profileImage: user.profileImage || { public_id: "", url: "" },
       accessToken,
       refreshToken,

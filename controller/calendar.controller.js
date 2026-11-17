@@ -6,7 +6,8 @@ import Employee from "../model/employee.model.js";
 import AppError from "../errors/AppError.js";
 import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/sendResponse.js";
-import ai from "../utils/gemini.js";
+import { askKora } from "../utils/novyaKoraAI.js";
+import { isScopedStaff } from "../utils/staffIdentity.js";
 
 const getAppointmentColor = (status) => {
   switch (status) {
@@ -49,7 +50,9 @@ const buildAppointmentSyncQuery = async (user) => {
     status: { $ne: "cancelled" },
   };
 
-  if (user.role === "admin") {
+  // Role-scoped staff (supporter, developer, ...) also carry role "admin";
+  // only real platform administrators may see every appointment.
+  if (user.role === "admin" && !(await isScopedStaff(user))) {
     return baseQuery;
   }
 
@@ -385,13 +388,11 @@ export const getCalendarInsights = catchAsync(async (req, res) => {
     
     Return ONLY the JSON array, no markdown, no other text.`;
 
-    const response = await ai.models.generateContent({
-      model: "gemini-2.0-flash",
-      contents: prompt
-    });
+    const aiRes = await askKora({ system: "You are Kora, a calendar assistant. Reply with JSON only.", prompt });
+    if (!aiRes.ok) throw new Error(aiRes.text);
 
     // Parse AI response
-    const cleanedResponse = response.text()
+    const cleanedResponse = aiRes.text
       .trim()
       .replace(/```json|```/g, "")
       .trim();

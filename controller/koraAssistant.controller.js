@@ -1,6 +1,8 @@
 import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/sendResponse.js";
-import ai from "../utils/gemini.js";
+import { askKora } from "../utils/novyaKoraAI.js";
+import { runKoraAgent, getKoraAgentHistory, clearKoraAgentHistory } from "../utils/koraAgent/index.js";
+import AppError from "../errors/AppError.js";
 import Appointment from "../model/appointment.model.js";
 import Customer from "../model/customer.model.js";
 import Lead from "../model/lead.model.js";
@@ -99,8 +101,6 @@ const loadContextData = async (user) => {
   return data;
 };
 
-// In-memory conversation store per user (production → use Redis or DB)
-const conversationStore = new Map();
 
 // ─── sendMessage ──────────────────────────────────────────────────────────────
 export const sendMessage = catchAsync(async (req, res) => {
@@ -110,39 +110,14 @@ export const sendMessage = catchAsync(async (req, res) => {
   if (!message || !message.trim())
     throw new Error("Message is required");
 
-  // Load or init conversation history for this user
-  if (!conversationStore.has(userId)) {
-    conversationStore.set(userId, []);
+  // Kora tool agent (Node port of the former Python KoraAI service): it can
+  // read and act on live data through this backend's own API as this user.
+  let reply;
+  try {
+    ({ reply } = await runKoraAgent({ user: req.user, token: req.headers.authorization?.split(" ")[1], message }));
+  } catch (e) {
+    throw new AppError(e.statusCode || 500, e.message);
   }
-  const history = conversationStore.get(userId);
-
-  // Load context
-  const contextData = await loadContextData(req.user);
-  const systemPrompt = buildSystemPrompt(req.user.role, contextData);
-
-  // Build messages array for Gemini
-  const contents = [
-    { role: "user", parts: [{ text: systemPrompt }] },
-    { role: "model", parts: [{ text: "Understood! I am Kora, ready to help." }] },
-    ...history.map((h) => ({
-      role: h.role,
-      parts: [{ text: h.content }],
-    })),
-    { role: "user", parts: [{ text: message }] },
-  ];
-
-  const response = await ai.models.generateContent({
-    model: "gemini-2.0-flash",
-    contents,
-  });
-
-  const reply = response.text().trim();
-
-  // Keep last 20 messages in memory
-  history.push({ role: "user", content: message });
-  history.push({ role: "model", content: reply });
-  if (history.length > 40) history.splice(0, 2);
-  conversationStore.set(userId, history);
 
   sendResponse(res, {
     statusCode: 200,
@@ -158,8 +133,7 @@ export const sendMessage = catchAsync(async (req, res) => {
 
 // ─── getConversationHistory ───────────────────────────────────────────────────
 export const getConversationHistory = catchAsync(async (req, res) => {
-  const userId = req.user._id.toString();
-  const history = conversationStore.get(userId) || [];
+  const history = await getKoraAgentHistory(req.user._id);
 
   const formatted = [];
   for (let i = 0; i < history.length; i += 2) {
@@ -191,12 +165,8 @@ Generate 4 smart, actionable, short suggestions/insights for this user right now
 Return ONLY a valid JSON array — no markdown, no explanation.
 Format: [{"title":"...","message":"...","type":"info|warning|success|tip","icon":"calendar|revenue|lead|appointment"}]`;
 
-  const response = await ai.models.generateContent({
-    model: "gemini-2.0-flash",
-    contents: prompt,
-  });
-
-  let text = response.text().trim().replace(/```json|```/g, "").trim();
+  const aiRes = await askKora({ system: "You are Kora, a concise business assistant.", prompt });
+  let text = aiRes.ok ? aiRes.text.trim().replace(/```json|```/g, "").trim() : "";
 
   let suggestions;
   try {
@@ -222,8 +192,7 @@ Format: [{"title":"...","message":"...","type":"info|warning|success|tip","icon"
 
 // ─── clearHistory ─────────────────────────────────────────────────────────────
 export const clearHistory = catchAsync(async (req, res) => {
-  const userId = req.user._id.toString();
-  conversationStore.delete(userId);
+  await clearKoraAgentHistory(req.user._id, "main");
 
   sendResponse(res, {
     statusCode: 200,

@@ -6,7 +6,7 @@ import Customer from "../model/customer.model.js";
 import AppError from "../errors/AppError.js";
 import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/sendResponse.js";
-import ai from "../utils/gemini.js";
+import { askKora } from "../utils/novyaKoraAI.js";
 
 const LEAD_STATUSES = ["new", "contacted", "qualified", "proposal", "won", "lost"];
 
@@ -622,12 +622,9 @@ export const generateLeads = catchAsync(async (req, res) => {
 
   try {
     // Generate leads using AI
-    const response = await ai.models.generateContent({
-      model: "gemini-2.0-flash",
-      contents: prompt
-    });
-
-    let text = response.text().trim();
+    const aiRes = await askKora({ system: "You generate realistic business lead data. Reply with JSON only.", prompt });
+    if (!aiRes.ok) throw new Error(aiRes.text);
+    let text = aiRes.text.trim();
     text = text.replace(/```json|```/g, "").trim();
     
     const parsedLeads = JSON.parse(text);

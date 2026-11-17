@@ -1,7 +1,7 @@
 import catchAsync from "../utils/catchAsync.js";
 import AiDataStore from "../model/aidatastore.model.js";
 import sendResponse from "../utils/sendResponse.js";
-import { aiHelper } from "../utils/apiHelper.js";
+import { runKoraAgent } from "../utils/koraAgent/index.js";
 import httpStatus from "http-status";
 import AppError from "../errors/AppError.js";
 
@@ -9,7 +9,8 @@ export const createAiData = catchAsync(async (req, res) => {
     const userId = req.user?._id;
     const rawMessage = req.body.userMessage ?? req.body.message;
     const userMessage = typeof rawMessage === "string" ? rawMessage.trim() : "";
-    const token = req.body.token || req.headers.authorization?.split(" ")[1];
+    // Only the caller's own token — never a token from the body (it would let a user act as someone else).
+    const token = req.headers.authorization?.split(" ")[1];
 
     if (!userMessage) {
         throw new AppError(httpStatus.BAD_REQUEST, "message is required");
@@ -19,12 +20,15 @@ export const createAiData = catchAsync(async (req, res) => {
         throw new AppError(httpStatus.UNAUTHORIZED, "Token not found");
     }
 
-    const aiData = {
-        token,
-        message: userMessage,
-    };
-
-    const aiResponse = await aiHelper(aiData);
+    // Previously proxied to the external Python service (koraai-1.onrender.com/chat);
+    // now runs the in-process Node Kora agent.
+    let aiResponse;
+    try {
+        const out = await runKoraAgent({ user: req.user, token, message: userMessage });
+        aiResponse = { reply: out.reply, session_id: String(userId), role: out.role, user_id: String(userId) };
+    } catch (e) {
+        throw new AppError(e.statusCode || httpStatus.BAD_GATEWAY, e.message);
+    }
 
     const result = await AiDataStore.create({
         userMessage,
