@@ -2,6 +2,11 @@ import mongoose from "mongoose";
 
 const chatSchema = new mongoose.Schema(
   {
+    org_id: { type: mongoose.Schema.Types.ObjectId, ref: 'NvOrganization', index: true },
+    location_id: String,
+    sharedDesk: { type: Boolean, default: false },
+    name: String,
+    claimedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     type: {
       type: String,
       enum: ["direct", "group"],

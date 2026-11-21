@@ -50,6 +50,7 @@ export const activateSales = catchAsync(async (req, res) => {
 const activationScopes = {
   support: ["supporter", "support_lead"],
   developer: ["developer", "developer_lead"],
+  hr: ["hr", "head_of_people"],
 };
 export const activateStaff = catchAsync(async (req, res) => {
   const { email, temporaryPassword, password, confirmPassword, scope } = req.body;

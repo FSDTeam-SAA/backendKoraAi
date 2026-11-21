@@ -62,7 +62,12 @@ import {legacyAdminBoundary} from '../middleware/legacyBoundaries.js';
 
 
 
+import frontDeskExperienceRouter from '../route/frontDeskExperience.route.js';
+import hrExperienceRouter from '../route/hrExperience.route.js';
 const router = express.Router();
+// Individually authenticated, tenant-scoped reception operations.
+router.use('/front-desk',protect,frontDeskExperienceRouter);
+router.use('/hr-experience',protect,hrExperienceRouter);
 router.use('/sales-experience',protect,salesExperienceRouter);
 router.use('/support-experience',protect,supportExperienceRouter);
 router.use('/dev-experience',protect,developerExperienceRouter);

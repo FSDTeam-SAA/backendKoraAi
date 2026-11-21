@@ -12,6 +12,7 @@ const attachmentSchema = new mongoose.Schema(
 
 const messageSchema = new mongoose.Schema(
   {
+    operationId: String,
     chatId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Chat",
@@ -73,6 +74,7 @@ const messageSchema = new mongoose.Schema(
 );
 
 messageSchema.index({ chatId: 1, createdAt: 1 });
+messageSchema.index({ chatId: 1, operationId: 1 }, { unique: true, partialFilterExpression: { operationId: { $type: 'string' } } });
 
 const Message = mongoose.model("Message", messageSchema);
 export default Message;

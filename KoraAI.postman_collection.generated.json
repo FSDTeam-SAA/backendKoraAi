@@ -411,5 +411,2229 @@
         { "name": "DELETE /subscription/admin/plans/:id", "request": { "method": "DELETE", "header": [{"key":"Authorization","value":"Bearer {{token}}"}], "url": { "raw": "{{baseUrl}}/subscription/admin/plans/:id" } } }
       ]
     }
+  ,
+    {
+      "name": "/hr-experience",
+      "description": "Active hr/head_of_people membership required. Assign field scope and a current declared purpose. See HR_DASHBOARD_API.md for body examples and delegated capabilities.",
+      "item": [
+        {
+          "name": "GET /hr-experience/overview",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/overview"
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/people",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/people"
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/people/:id",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/people/{{id}}"
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/departments",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/departments"
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/candidates",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/candidates"
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/candidates/:id",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/candidates/{{id}}"
+            }
+          }
+        },
+        {
+          "name": "POST /hr-experience/candidates/:id/notes",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/candidates/{{id}}/notes"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/jobs",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/jobs"
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/onboarding",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/onboarding"
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/absences",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/absences"
+            }
+          }
+        },
+        {
+          "name": "POST /hr-experience/absences",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/absences"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/reviews",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/reviews"
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/roles",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/roles"
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/people-requests",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/people-requests"
+            }
+          }
+        },
+        {
+          "name": "POST /hr-experience/people-requests",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/people-requests"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/team",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/team"
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/search",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/search"
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/help/articles",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/help/articles"
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/help/articles/:id",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/help/articles/{{id}}"
+            }
+          }
+        },
+        {
+          "name": "POST /hr-experience/help/articles/:id/feedback",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/help/articles/{{id}}/feedback"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/people-workflows",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/people-workflows"
+            }
+          }
+        },
+        {
+          "name": "POST /hr-experience/people-workflows",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/people-workflows"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /hr-experience/people-workflows/:id/submit",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/people-workflows/{{id}}/submit"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/learning/team",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/learning/team"
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/team/coverage",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/team/coverage"
+            }
+          }
+        },
+        {
+          "name": "POST /hr-experience/team/coverage",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/team/coverage"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/team/coaching",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/team/coaching"
+            }
+          }
+        },
+        {
+          "name": "POST /hr-experience/team/coaching",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/team/coaching"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "PATCH /hr-experience/team/coaching/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/team/coaching/{{id}}"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /hr-experience/people",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/people"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /hr-experience/candidates/:id/stage",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/candidates/{{id}}/stage"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/team/approvals",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/team/approvals"
+            }
+          }
+        },
+        {
+          "name": "POST /hr-experience/team/approvals/:id/decision",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/team/approvals/{{id}}/decision"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/tasks",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/tasks"
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/tasks/week",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/tasks/week"
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/tasks/:id",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/tasks/{{id}}"
+            }
+          }
+        },
+        {
+          "name": "POST /hr-experience/tasks",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/tasks"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "PATCH /hr-experience/tasks/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/tasks/{{id}}"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/context",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/context"
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/preferences",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/preferences"
+            }
+          }
+        },
+        {
+          "name": "PUT /hr-experience/preferences",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/preferences"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/conversations",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/conversations"
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/conversations/:id",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/conversations/{{id}}"
+            }
+          }
+        },
+        {
+          "name": "PATCH /hr-experience/conversations/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/conversations/{{id}}"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /hr-experience/chat",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/chat"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/folders",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/folders"
+            }
+          }
+        },
+        {
+          "name": "POST /hr-experience/folders",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/folders"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "PATCH /hr-experience/folders/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/folders/{{id}}"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "DELETE /hr-experience/folders/:id",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/folders/{{id}}"
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/knowledge",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/knowledge"
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/office",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/office"
+            }
+          }
+        },
+        {
+          "name": "POST /hr-experience/office",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/office"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /hr-experience/office/import",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/office/import"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/office/:id",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/office/{{id}}"
+            }
+          }
+        },
+        {
+          "name": "PATCH /hr-experience/office/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/office/{{id}}"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "PUT /hr-experience/office/:id/share",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/office/{{id}}/share"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/office/:id/export",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/office/{{id}}/export"
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/assets",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/assets"
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/assets/:id",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/assets/{{id}}"
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/assets/:id/content",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/assets/{{id}}/content"
+            }
+          }
+        },
+        {
+          "name": "POST /hr-experience/assets",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/assets"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /hr-experience/assets/:id/replace",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/assets/{{id}}/replace"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "PATCH /hr-experience/assets/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/assets/{{id}}"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/collections",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/collections"
+            }
+          }
+        },
+        {
+          "name": "POST /hr-experience/collections",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/collections"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "PATCH /hr-experience/collections/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/collections/{{id}}"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/brand-kits",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/brand-kits"
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/calendar",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/calendar"
+            }
+          }
+        },
+        {
+          "name": "POST /hr-experience/calendar",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/calendar"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "PATCH /hr-experience/calendar/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/calendar/{{id}}"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "DELETE /hr-experience/calendar/:id",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/calendar/{{id}}"
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/recipients",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/recipients"
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/threads",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/threads"
+            }
+          }
+        },
+        {
+          "name": "POST /hr-experience/threads",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/threads"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /hr-experience/threads/:id/messages",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/threads/{{id}}/messages"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/requests",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/requests"
+            }
+          }
+        },
+        {
+          "name": "POST /hr-experience/requests",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/requests"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/account",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/account"
+            }
+          }
+        },
+        {
+          "name": "PATCH /hr-experience/account",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/account"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/sessions",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/sessions"
+            }
+          }
+        },
+        {
+          "name": "DELETE /hr-experience/sessions/:id",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/sessions/{{id}}"
+            }
+          }
+        },
+        {
+          "name": "GET /hr-experience/connections",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/connections"
+            }
+          }
+        },
+        {
+          "name": "DELETE /hr-experience/connections/:provider",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-People-Purpose",
+                "value": "{{peoplePurpose}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/hr-experience/connections/{{provider}}"
+            }
+          }
+        }
+      ]
+    }
   ]
+,
+  "variable": [{"key":"peoplePurpose","value":"people_operations","type":"string"}]
 }

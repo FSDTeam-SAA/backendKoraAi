@@ -67,7 +67,7 @@ export const teamOnly = (req, label = "Team Lead") => {
  * @param {(req)=>Promise<object>} [o.chatContext]  Extra authorized context for Kora chat
  * @param {(req)=>object} [o.contextExtra]          Extra fields for GET /context
  */
-export function buildStaffExperienceCore({ label, koraSystem, chatContext, contextExtra }) {
+export function buildStaffExperienceCore({ label, koraSystem, chatContext, contextExtra, allowMemory = true }) {
   const r = express.Router();
 
   const docScope = (req) => ({ org_id: null, $or: [own(req), { "sharedWith.user_id": req.user._id }] });
@@ -162,7 +162,7 @@ export function buildStaffExperienceCore({ label, koraSystem, chatContext, conte
       if (!c) throw new AppError(404, "Conversation not found");
     } else c = new NvConversation({ conv_code: genCode("CNV"), owner_id: req.user._id, title: prompt.slice(0, 70) });
     const [memory, pref, extra] = await Promise.all([
-      NvPersonalMemory.find({ ...own(req), status: "confirmed" }).select("title content").limit(20).lean(),
+      allowMemory ? NvPersonalMemory.find({ ...own(req), status: "confirmed" }).select("title content").limit(20).lean() : [],
       NvStaffPreferences.findOne({ user_id: req.user._id }).lean(),
       chatContext ? chatContext(req) : {},
     ]);

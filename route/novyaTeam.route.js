@@ -2,7 +2,9 @@ import express from "express";
 import * as t from "../controller/novyaTeam.controller.js";
 import { requirePermission } from "../utils/novyaPermissions.js";
 import upload from "../middleware/novyaUpload.middleware.js";
+import hrAssignments from './hrAssignments.route.js';
 const r = express.Router();
+r.use('/people-assignments',hrAssignments);
 r.use((req, res, next) => req.method === "GET" && req.path!=="/assignees" ? requirePermission("team.read")(req, res, next) : next());
 r.get("/assignees",t.staffAssignees);
 

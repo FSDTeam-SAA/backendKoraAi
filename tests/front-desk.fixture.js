@@ -1,0 +1,47 @@
+import User from '../model/user.model.js';
+import Customer from '../model/customer.model.js';
+import Service from '../model/service.model.js';
+import Appointment from '../model/appointment.model.js';
+import Subscription from '../model/subscription.model.js';
+import Chat from '../model/chat.model.js';
+import Message from '../model/message.model.js';
+import { NvOrganization } from '../model/novyaOrg.model.js';
+import { NvMembership } from '../model/novyaMembership.model.js';
+import { NvPlanVersion } from '../model/novyaBilling.model.js';
+import { NvAvailabilityRule } from '../model/novyaBooking.model.js';
+import { NvBusinessTask, NvBusinessInvoice } from '../model/novyaBusiness.model.js';
+import { NvOfficeDoc } from '../model/novyaWorkspace.model.js';
+export async function seedDesk() {
+  const user = async (name, email, role) => User.create({ name, email, role, password: 'Preview-Only-12345', verificationInfo: { verified: true } });
+  const owner = await user('Studio Owner', 'owner@desk.example.invalid', 'business_owner');
+  const operator = await user('Laura Stein', 'desk@preview.example.invalid', 'employee');
+  const colleague = await user('Lena Klein', 'colleague@desk.example.invalid', 'employee');
+  const stranger = await user('Unassigned Employee', 'stranger@desk.example.invalid', 'employee');
+  const org = await NvOrganization.create({ org_code: 'FD-PREVIEW', owner_id: owner._id, name: 'Studio Berlin', status: 'active', locations: [{ name: 'Main shop' }, { name: 'Private branch' }] });
+  const other = await NvOrganization.create({ org_code: 'FD-OTHER', owner_id: stranger._id, name: 'Other organization', status: 'active', locations: [{ name: 'Other location' }] });
+  const location = String(org.locations[0]._id), restricted = String(org.locations[1]._id);
+  const permissions = ['desk.operate', 'calendar.read', 'calendar.write', 'customers.read', 'customers.write', 'office.read', 'office.write', 'finances.read', 'finances.write', 'inbox.read', 'inbox.write'];
+  const membership = await NvMembership.create({ org_id: org._id, user_id: operator._id, role: 'front_desk', status: 'active', permissions, locationIds: [location] });
+  await NvMembership.create({ org_id: org._id, user_id: colleague._id, role: 'employee', status: 'active', permissions: ['calendar.read'], locationIds: [location] });
+  const plan = await NvPlanVersion.create({ slug: 'desk-test', version: 1, features: { finances: true, management: true }, limits: { users: 20, appointments: -1 } });
+  await Subscription.create({ owner_id: owner._id, org_id: org._id, status: 'active', planVersion_id: plan._id });
+  const customers = [];
+  for (const [i, name] of ['Max Mustermann', 'Anna Schumann', 'Lukas Wagner', 'Sophie Fischer', 'Daniel Hoffmann', 'Lisa Müller', 'Tom Becker', 'Julia Weber', 'Nina Wolf'].entries()) customers.push(await Customer.create({ org_id: org._id, owner_id: owner._id, name, email: `customer${i}@preview.example.invalid`, phone: '+49 170 555 ' + String(i).padStart(4, '0'), location, preferences: { service: 'Haircut + Beard', contactChannel: 'email' }, notes: 'Service preference confirmed with customer.' }));
+  const hiddenCustomer = await Customer.create({ org_id: org._id, owner_id: owner._id, name: 'Hidden branch customer', email: 'hidden@example.invalid', location: restricted });
+  const foreignCustomer = await Customer.create({ org_id: other._id, owner_id: stranger._id, name: 'Foreign customer secret' });
+  const service = await Service.create({ org_id: org._id, owner_id: owner._id, name: 'Haircut + Beard', price: 45, duration: 30, staffIds: [colleague._id], locationIds: [location], isActive: true });
+  await NvAvailabilityRule.insertMany(Array.from({ length: 7 }, (_, weekday) => ({ org_id: org._id, location_id: location, staff_id: colleague._id, weekday, startMinute: 480, endMinute: 1140, timezone: 'UTC', active: true })));
+  const day = new Date(); day.setUTCHours(9, 0, 0, 0); if (day < new Date()) day.setUTCDate(day.getUTCDate() + 1);
+  const appointments = [];
+  for (let i = 0; i < 5; i++) { const start = new Date(+day + i * 3600000); appointments.push(await Appointment.create({ org_id: org._id, service_id: service._id, serviceSnapshot: { name: service.name, duration: 30, price: 45 }, customer: customers[i]._id, employee: colleague._id, createdBy: owner._id, startsAt: start, endsAt: new Date(+start + 1800000), timezone: 'UTC', appointmentDate: start, startTime: start.toISOString().slice(11, 16), endTime: new Date(+start + 1800000).toISOString().slice(11, 16), title: customers[i].name, service: service.name, location })); }
+  const task = await NvBusinessTask.create({ org_id: org._id, location_id: location, title: "Confirm tomorrow's bookings", sharedDesk: true, description: 'Review upcoming bookings and contact customers where required.', dueAt: new Date(Date.now() + 86400000), createdBy: owner._id });
+  await NvBusinessTask.create({ org_id: org._id, location_id: restricted, title: 'Hidden branch task', sharedDesk: true, assignee_id: operator._id });
+  await NvBusinessTask.create({ org_id: org._id, location_id: location, title: 'Review failed booking handoff', sharedDesk: true, status: 'blocked', createdBy: owner._id });
+  await NvOfficeDoc.create({ org_id: org._id, location_id: location, deskVisible: true, kind: 'doc', title: 'Customer contract', content: { text: 'Customer service agreement\n\nPlease review the appointment and service details with the customer.' }, owner_id: owner._id });
+  await NvOfficeDoc.create({ org_id: org._id, location_id: location, deskVisible: false, kind: 'doc', title: 'Private owner document', owner_id: owner._id });
+  const invoice = await NvBusinessInvoice.create({ org_id: org._id, location_id: location, customer_id: customers[0]._id, invoiceNo: 'INV-2026-1048', total: 45, currency: 'EUR', status: 'open', issuedAt: new Date(), dueAt: new Date(Date.now() + 7 * 86400000), lines: [{ description: service.name, quantity: 1, unitPrice: 45 }], createdBy: owner._id });
+  const privateChat = await Chat.create({ org_id: org._id, location_id: location, sharedDesk: false, name: 'Private employee chat', participants: [operator._id, colleague._id] });
+  const sharedChat = await Chat.create({ org_id: org._id, location_id: location, sharedDesk: true, name: 'Reception coordination', participants: [operator._id, colleague._id], lastMessageText: 'Please review the next arrival.', lastMessageAt: new Date() });
+  await Message.create({ chatId: sharedChat._id, sender: colleague._id, text: 'Please review the next arrival.' });
+  return { owner, operator, colleague, stranger, org, other, location, restricted, membership, customers, hiddenCustomer, foreignCustomer, service, task, invoice, appointments, privateChat, sharedChat };
+}

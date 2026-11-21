@@ -83,7 +83,7 @@ export const NvArticle = model(
     body: { type: String, default: "" },
     status: { type: String, enum: ["draft", "in_review", "published", "archived"], default: "draft", index: true },
     tags: [String],
-    audience: { type: String, enum: ["organizations", "customers", "internal", "developers"], default: "organizations" },
+    audience: { type: String, enum: ["organizations", "customers", "internal", "developers", "hr"], default: "organizations" },
     version: { type: Number, default: 1 },
     versions: [{ version: Number, title: String, body: String, at: { type: Date, default: Date.now }, by: oid("User") }],
     views: { type: Number, default: 0 },

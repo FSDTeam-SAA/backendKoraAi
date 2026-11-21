@@ -68,6 +68,8 @@ export const NvWorkflowTemplate = model("NvWorkflowTemplate", {
 });
 
 export const NvWorkflowRun = model("NvWorkflowRun", {
+  org_id: oid('NvOrganization', { index: true }),
+  location_id: String,
   run_code: { type: String, unique: true },
   template_key: { type: String, required: true, index: true },
   name: String,

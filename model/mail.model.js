@@ -12,6 +12,10 @@ const mailAttachmentSchema = new mongoose.Schema(
 
 const mailSchema = new mongoose.Schema(
   {
+    operationId: String,
+    org_id: { type: mongoose.Schema.Types.ObjectId, ref: 'NvOrganization', index: true },
+    location_id: String,
+    sharedDesk: { type: Boolean, default: false },
     from: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
@@ -107,6 +111,8 @@ mailSchema.index({ "emailDelivery.status": 1 });
 mailSchema.index({ isStarredBy: 1 });
 mailSchema.index({ isReadBy: 1 });
 mailSchema.index({ deletedBy: 1 });
+
+mailSchema.index({ org_id: 1, operationId: 1 }, { unique: true, partialFilterExpression: { operationId: { $type: 'string' } } });
 
 const Mail = mongoose.model("Mail", mailSchema);
 

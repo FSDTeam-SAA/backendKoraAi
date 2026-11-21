@@ -39,6 +39,9 @@ export const NvTransaction = model(
 );
 
 export const NvExpense = model("NvExpense", {
+  deskVisible: { type: Boolean, default: false },
+  org_id: oid('NvOrganization', { index: true }),
+  location_id: String,
   expense_code: { type: String, unique: true },
   vendor: { type: String, required: true },
   category: { type: String, enum: ["ai_infrastructure", "telephony", "messaging", "software", "hosting", "payroll", "marketing", "legal", "office", "other"], default: "other", index: true },
@@ -48,7 +51,7 @@ export const NvExpense = model("NvExpense", {
   date: { type: Date, default: Date.now, index: true },
   status: { type: String, enum: ["draft", "pending_approval", "approved", "paid", "rejected"], default: "draft" },
   recurring: { interval: { type: String, enum: ["none", "monthly", "quarterly", "yearly"], default: "none" } },
-  receipt: { url: String },
+  receipt: { url: String, asset_id: oid('NvAsset') },
   transaction_id: oid("NvTransaction"),
   approvedBy: oid("User"),
   createdBy: oid("User"),

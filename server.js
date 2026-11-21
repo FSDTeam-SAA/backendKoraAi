@@ -49,6 +49,10 @@ const allowedOrigins = [
   "https://supporter-dashboard-kora-ai.vercel.app",
   "http://localhost:3004", // supporter-dashboard
   "http://localhost:3005", // developer-dashboard
+  "http://localhost:3007", // front-desk-dashboard
+  ...(process.env.FRONT_DESK_DASHBOARD_URL ? [process.env.FRONT_DESK_DASHBOARD_URL] : []),
+  "http://localhost:3006", // hr-dashboard
+  ...(process.env.HR_DASHBOARD_URL ? [process.env.HR_DASHBOARD_URL] : []),
 ];
 
 const io = new Server(server, {

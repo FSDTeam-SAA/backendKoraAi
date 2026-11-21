@@ -158,6 +158,8 @@ export const NvAutomationRun = model("NvAutomationRun", {
 
 // ───────── Media ─────────
 export const NvAsset = model("NvAsset", {
+  location_id: String,
+  deskContent: { type: Buffer, select: false },
   org_id: oid("NvOrganization", { index: true }),
   name: { type: String, required: true },
   type: { type: String, enum: ["image", "video", "audio", "document", "font", "other"], default: "image", index: true },
@@ -275,6 +277,8 @@ export const NvEmailCampaign = model("NvEmailCampaign", {
 
 // ───────── Office ─────────
 export const NvOfficeDoc = model("NvOfficeDoc", {
+  location_id: String,
+  deskVisible: { type: Boolean, default: false },
   org_id: oid("NvOrganization", { index: true }),
   kind: { type: String, enum: ["doc", "sheet", "presentation"], required: true, index: true },
   title: { type: String, required: true },

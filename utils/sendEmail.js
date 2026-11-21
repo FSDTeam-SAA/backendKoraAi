@@ -1,5 +1,5 @@
 import nodemailer from 'nodemailer';
-export const sendEmail = async (to,subject, html) => {
+export const sendEmail = async (to,subject, html, options = {}) => {
   if(!process.env.SMTP_USER || !process.env.SMTP_PASS)throw new Error('SMTP credentials are not configured');
   const transporter = nodemailer.createTransport({
     host: process.env.SMTP_HOST || 'smtp.gmail.com',
@@ -11,7 +11,7 @@ export const sendEmail = async (to,subject, html) => {
     },
   });
   await transporter.sendMail({
-    from: process.env.SMTP_FROM || process.env.SMTP_USER,
+    from: options.from || process.env.SMTP_FROM || process.env.SMTP_USER,
     to,
     subject: subject? subject:  'Password change Link : change it by 10 minutes',
     html,
