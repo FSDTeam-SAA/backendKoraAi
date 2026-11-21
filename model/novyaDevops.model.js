@@ -65,6 +65,8 @@ export const NvTrace = model(
 );
 
 export const NvEnvironment = model("NvEnvironment", {
+  service_ids: [oid('NvService')],
+  owner_ids: [oid('User')],
   name: { type: String, required: true },
   slug: { type: String, unique: true },
   region: String,
@@ -78,6 +80,7 @@ export const NvEnvironment = model("NvEnvironment", {
 });
 
 export const NvRelease = model("NvRelease", {
+  service_ids: [oid('NvService')],
   version: { type: String, required: true, unique: true },
   title: String,
   notes: String,
@@ -89,6 +92,7 @@ export const NvRelease = model("NvRelease", {
 });
 
 export const NvDeployment = model("NvDeployment", {
+  service_id: oid('NvService'),
   deploy_code: { type: String, unique: true },
   release_id: oid("NvRelease"),
   environment_id: oid("NvEnvironment", { index: true }),

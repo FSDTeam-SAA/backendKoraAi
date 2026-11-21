@@ -10,6 +10,7 @@ import { NvLiveEvent } from "../model/novyaLive.model.js";
 import { createNotifications } from "./notification.service.js";
 import { genCode } from "./novyaHelpers.js";
 import { NvTenantAccess } from "../model/novyaTenantAccess.model.js";
+import { NvAccessRequest, NvDeliveryRequest, NvChangeDraft } from '../model/developerExperience.model.js';
 
 /** Create a pending approval (optionally linked to an action / workflow run / payout...) */
 export const createApproval = async ({ type = "other", title, description = "", entityType, entity_id, entityName, org_id, user, source = "user", priority = "medium", executor, action_id, run_id, risk, dueAt }) => {
@@ -31,6 +32,15 @@ export const decideApproval = async (approval, { decision, note = "", user, req,
   if (approval.status !== "pending") throw new AppError(400, `Approval already ${approval.status}`);
   if(approval.dueAt && approval.dueAt <= new Date())throw new AppError(409,'Approval expired; request a new review');
   if (decision === "approve" && String(approval.requestedBy_id?._id || approval.requestedBy_id) === String(user?._id)) throw new AppError(403, "The requester cannot approve their own action; an independent approver is required");
+  if (decision === 'approve' && approval.entityType === 'NvDeliveryRequest') {
+    const delivery = await NvDeliveryRequest.findOne({ _id: approval.entity_id, status: 'pending_approval' });
+    if (!delivery) throw new AppError(409, 'Delivery request is no longer pending');
+    if (delivery.change_id && !await NvChangeDraft.exists({ _id: delivery.change_id, revision: delivery.revision, status: 'approved', 'review.revision': delivery.revision }))
+      throw new AppError(409, 'The exact change revision is no longer approved; request a new delivery review');
+  }
+  if (decision === 'approve' && approval.entityType === 'NvAction' && approval.action_id &&
+      !await NvAction.exists({ _id: approval.action_id, status: { $in: ['draft', 'pending_approval'] } }))
+    throw new AppError(409, 'The action is no longer awaiting approval');
   // Claim the pending decision before execution so parallel clicks cannot run an action twice.
   if (approval._id) {
     const claim = await NvApproval.updateOne({ _id:approval._id,status:"pending" }, { $set:{ status:decision === "reject" ? "rejected" : "approved",decision:{ by:user?._id,at:new Date(),note } } });
@@ -68,6 +78,15 @@ export const decideApproval = async (approval, { decision, note = "", user, req,
 
 /** Push approval outcome to the objects that created it */
 const cascade = async (a, status) => {
+  if (a.entityType === 'NvDeliveryRequest' && a.entity_id) {
+    await NvDeliveryRequest.updateOne({ _id: a.entity_id, status: 'pending_approval' }, { $set: { status: ['approved', 'executed'].includes(status) ? 'approved' : 'rejected' } });
+    if (a.run_id) await NvWorkflowRun.updateOne({ _id: a.run_id }, { $set: { status: ['approved', 'executed'].includes(status) ? 'completed' : 'cancelled', completedAt: new Date(), 'result.message': ['approved', 'executed'].includes(status) ? 'Production approval recorded. No deployment was executed.' : 'Production request rejected.' } });
+    return;
+  }
+  if (a.entityType === 'NvAccessRequest' && a.entity_id) {
+    await NvAccessRequest.updateOne({ _id: a.entity_id, status: 'requested' }, { $set: { status: ['approved', 'executed'].includes(status) ? 'approved' : 'rejected', decision: { by: a.decision?.by, at: a.decision?.at, reason: a.decision?.note } } });
+    return;
+  }
   if(a.entityType==='NvLeadOffer'&&a.entity_id)await NvLeadOffer.updateOne({_id:a.entity_id,status:'pending_approval'},{$set:{status:status==='approved'||status==='executed'?'approved':'draft'}});
   const executed = status === "executed";
   if(a.entityType==="NvTenantAccess"&&a.entity_id&&status==="rejected")await NvTenantAccess.updateOne({_id:a.entity_id,status:"pending"},{$set:{status:"rejected"}});

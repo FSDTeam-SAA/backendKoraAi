@@ -46,6 +46,7 @@ const allowedOrigins = [
   "https://kora-ai-marketing-site.vercel.app",
   "https://sale-partner-dashboard-kora-ai.vercel.app", // 👈 এটা add করো
   "https://business-owner-dashboard-kora-ai.vercel.app", // 👈 এটা add করো
+  "https://supporter-dashboard-kora-ai.vercel.app",
   "http://localhost:3004", // supporter-dashboard
   "http://localhost:3005", // developer-dashboard
 ];
@@ -100,7 +101,8 @@ const PORT = process.env.PORT || 5000;
 try{
   if(!process.env.JWT_ACCESS_SECRET||!process.env.JWT_REFRESH_SECRET)throw new Error('JWT signing keys are required');
   await mongoose.connect(process.env.MONGO_DB_URL);
-  const stopWorkers=startNovyaWorkers();
+  // Local dashboard reviews may run the API without dispatching queued automations.
+  const stopWorkers=process.env.NOVYA_WORKERS_ENABLED === '0' ? () => {} : startNovyaWorkers();
   server.listen(PORT,()=>console.log(`Server is running on port ${PORT}`));
   for(const signal of['SIGINT','SIGTERM'])process.once(signal,()=>{stopWorkers();server.close(async()=>{await mongoose.disconnect();process.exit(0);});});
 }catch(error){console.error('Backend startup failed:',error.message);process.exit(1);}
