@@ -33,7 +33,13 @@ before(async () => {
   await NvMembership.create({ org_id: org._id, user_id: reader._id, role: 'employee', status: 'active', permissions: ['website.read'] });
   const sign = user => jwt.sign({ _id: String(user._id), tokenVersion: 0 }, process.env.JWT_ACCESS_SECRET);
   token = sign(owner); otherToken = sign(other); readerToken = sign(reader);
-  app = express(); app.use(express.json()); app.use('/builder', protect, createWebsiteBuilderRouter({ uploadImage: async () => ({ secure_url: 'https://assets.example.invalid/studio.png', public_id: 'test/studio', width: 1, height: 1 }), generate: async ({ prompt }) => {
+  app = express(); app.use(express.json()); app.use('/builder', protect, createWebsiteBuilderRouter({ uploadImage: async () => ({ secure_url: 'https://assets.example.invalid/studio.png', public_id: 'test/studio', width: 1, height: 1 }), generate: async ({ prompt, context }) => {
+    if (prompt === 'Refine the typography') {
+      const history = JSON.parse(context).conversation;
+      assert.equal(history.length, 2);
+      assert.equal(history[0].content, 'Make this more premium');
+      assert.equal(history[1].proposalStatus, 'discarded');
+    }
     if (prompt === 'provider failure') return null;
     if (prompt === 'CSS operators') return { title: 'CSS operators', html: '<main><section><h1>Valid CSS</h1></section></main>', css: 'main > section { color: blue; } @media (width < 1200px) { main > section { padding: 20px; } }' };
     return { title: 'Home', html: '<h1 onclick="bad()">Hello</h1><script>alert(1)</script><a href="javascript:bad()">Link</a>', css: 'h1 { color: gold; }' };
@@ -125,6 +131,13 @@ test('AI proposals preserve accepted content, enforce revisions and persist revi
   assert.equal(applied.status, 200, JSON.stringify(applied.body)); assert.equal(applied.body.data.page.css, 'h1 { color: gold; }');
   assert.equal((await api('post', `/websites/${site._id}/proposals/${fresh.body.data._id}/apply`).send({})).status, 409);
   const messages = await api('get', `/websites/${site._id}/messages`); assert.equal(messages.body.data.length, 4); assert.equal(messages.body.data[3].proposal_id.status, 'applied');
+  const scoped = await api('get', `/websites/${site._id}/messages?pageId=${before._id}`);
+  assert.equal(scoped.status, 200);
+  assert.equal(scoped.body.data.length, 4);
+  assert.ok(scoped.body.data.every(message => message.page_id === String(before._id)));
+  assert.equal((await api('get', `/websites/${site._id}/messages?pageId=invalid`)).status, 400);
+  assert.equal((await api('get', `/websites/${site._id}/messages?pageId=${new mongoose.Types.ObjectId()}`)).status, 404);
+  assert.equal((await api('get', `/websites/${site._id}/messages?pageId=${before._id}`, otherToken)).status, 404);
   assert.equal((await api('get', `/websites/${site._id}/proposals/${fresh.body.data._id}`, otherToken)).status, 404);
   const versions = await api('get', `/websites/${site._id}/pages/${before._id}/versions`);
   const restored = await api('post', `/websites/${site._id}/pages/${before._id}/restore`).send({ expectedVersion: applied.body.data.page.__v, version: versions.body.data.versions[0].version });
@@ -138,6 +151,9 @@ test('publishing freezes public content; newer drafts, release rollback and unpu
   assert.equal(published.status, 200, JSON.stringify(published.body)); assert.equal(published.body.data.version, 1);
   const slug = published.body.data.site.publicSlug, path = `/public/${slug}/${draft[0].slug}`;
   const firstLive = await request(app).get(path); assert.equal(firstLive.status, 200); assert.match(firstLive.text, /<title>Studio homepage<\/title>/); assert.match(firstLive.text, /noindex,nofollow/);
+  assert.match(firstLive.headers['content-security-policy'], /^sandbox;/);
+  assert.ok(!firstLive.headers['content-security-policy'].includes('allow-same-origin'));
+  assert.equal(firstLive.headers['referrer-policy'], 'no-referrer');
   const edit = await api('patch', `/websites/${site._id}/pages/${draft[0]._id}`).send({ expectedVersion: draft[0].__v, html: '<h1>Private draft content</h1>' });
   assert.equal(edit.status, 200); assert.equal((await request(app).get(path)).text, firstLive.text);
   assert.equal((await api('post', `/websites/${site._id}/publish`).send({ expectedPages })).status, 409);

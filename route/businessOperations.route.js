@@ -5,6 +5,7 @@ import catchAsync from '../utils/catchAsync.js';
 import AppError from '../errors/AppError.js';
 import { resolveTenant } from '../utils/novyaTenancy.js';
 import { requireFreshAuth } from '../middleware/freshAuth.js';
+import { taskWorkflow } from '../utils/businessTaskWorkflow.js';
 import { NvBusinessTask, NvBusinessRequest } from '../model/novyaBusiness.model.js';
 import { NvMembership } from '../model/novyaMembership.model.js';
 import Employee from '../model/employee.model.js';
@@ -63,23 +64,30 @@ r.get('/tasks', catchAsync(async (req, res) => {
 r.post('/tasks', catchAsync(async (req, res) => { await validateAssignment(req.tenant, req.body); const fields = taskFields(req.body), details = await detailFields(req.tenant, req.body); const session = await mongoose.startSession(); let task; try { await session.withTransaction(async () => { [task] = await NvBusinessTask.create([{ ...fields, org_id: req.tenant.orgId, createdBy: req.user._id, source: 'manual', history: [{ actor_id: req.user._id, at: new Date(), status: 'open', reason: 'Task created' }] }], { session }); await Detail.create([{ ...details, org_id: req.tenant.orgId, task_id: task._id }], { session }); }); } finally { await session.endSession(); } send(res, task); }));
 r.post('/tasks/templates', catchAsync(async (req, res) => { await validateAssignment(req.tenant, req.body); const fields = taskFields(req.body), details = await detailFields(req.tenant, req.body); send(res, await Template.create({ org_id: req.tenant.orgId, title: fields.title, data: { ...fields, ...details }, createdBy: req.user._id })); }));
 r.get('/tasks/:id', catchAsync(async (req, res) => { const task = await taskRecord(req); const [details, attachments] = await Promise.all([Detail.findOne({ task_id: task._id, org_id: req.tenant.orgId }).lean(), Asset.find({ org_id: req.tenant.orgId, entity: 'task', entity_id: task._id }).lean()]); send(res, { ...task.toObject(), details: details || { priority: 'normal', checklist: [], dependsOn: [], repeat: 'none', comments: [] }, attachments }); }));
-r.patch('/tasks/:id', catchAsync(async (req, res) => { const task = await taskRecord(req); if (['completed', 'cancelled'].includes(task.status)) throw new AppError(409, 'Reopen this task before editing'); await validateAssignment(req.tenant, req.body); const fields = taskFields(req.body), details = await detailFields(req.tenant, req.body, task._id); Object.assign(task, fields); await task.save(); await Detail.findOneAndUpdate({ task_id: task._id, org_id: req.tenant.orgId }, { $set: details }, { upsert: true, returnDocument: 'after', runValidators: true }); send(res, task); }));
-r.patch('/tasks/:id/checklist', catchAsync(async (req, res) => { const task = await taskRecord(req); if (['completed', 'cancelled'].includes(task.status)) throw new AppError(409, 'Task is closed'); const details = await Detail.findOne({ org_id: req.tenant.orgId, task_id: task._id }); const item = details?.checklist.id(req.body.itemId); if (!item) throw new AppError(404, 'Checklist item not found'); item.completed = req.body.completed === true; await details.save(); send(res, details); }));
+r.patch('/tasks/:id', catchAsync(async (req, res) => {
+  const task = await taskRecord(req);
+  if (['completed', 'cancelled'].includes(task.status)) throw new AppError(409, 'Reopen this task before editing');
+  await validateAssignment(req.tenant, req.body);
+  const fields = taskFields(req.body), details = await detailFields(req.tenant, req.body, task._id);
+  const setFields = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
+  const unsetFields = Object.fromEntries(Object.entries(fields).filter(([, value]) => value === undefined).map(([key]) => [key, 1]));
+  let updated;
+  await mongoose.connection.transaction(async session => {
+    updated = await NvBusinessTask.findOneAndUpdate({ _id: task._id, org_id: req.tenant.orgId, __v: task.__v, updatedAt: task.updatedAt, status: { $nin: ['completed', 'cancelled'] } }, { $set: setFields, $unset: unsetFields, $inc: { __v: 1 } }, { session, returnDocument: 'after', runValidators: true });
+    if (!updated) throw new AppError(409, 'Task changed. Reload before editing.');
+    await Detail.findOneAndUpdate({ task_id: task._id, org_id: req.tenant.orgId }, { $set: details }, { session, upsert: true, returnDocument: 'after', runValidators: true });
+  });
+  send(res, updated);
+}));
+r.patch('/tasks/:id/checklist', catchAsync(async (req, res) => {
+  if (typeof req.body.completed !== 'boolean') throw new AppError(400, 'Checklist completion must be true or false');
+  const result = await taskWorkflow({ scope: { _id: id(req.params.id), org_id: req.tenant.orgId }, orgId: req.tenant.orgId, actorId: req.user._id, action: 'checklist', itemId: id(req.body.itemId), completed: req.body.completed });
+  send(res, result.details);
+}));
 r.post('/tasks/:id/comments', catchAsync(async (req, res) => { const task = await taskRecord(req), comment = text(req.body.text); if (!comment) throw new AppError(400, 'Comment is required'); send(res, await Detail.findOneAndUpdate({ org_id: req.tenant.orgId, task_id: task._id }, { $push: { comments: { text: comment, author: req.user._id, at: new Date() } } }, { upsert: true, returnDocument: 'after' })); }));
 r.post('/tasks/:id/status', catchAsync(async (req, res) => {
-  const task = await taskRecord(req), status = req.body.status; if (!['open', 'in_progress', 'blocked', 'deferred', 'completed', 'cancelled'].includes(status)) throw new AppError(400, 'Invalid task status');
-  const session = await mongoose.startSession(); let nextTask;
-  try { await session.withTransaction(async () => {
-    const current = await NvBusinessTask.findOne({ _id: task._id, org_id: req.tenant.orgId }).session(session); const details = await Detail.findOne({ org_id: req.tenant.orgId, task_id: task._id }).session(session);
-    if (current.status === status) return;
-    if (status === 'completed' && details) { if (details.checklist.some(item => !item.completed)) throw new AppError(409, 'Complete every checklist item first'); if (await NvBusinessTask.exists({ org_id: req.tenant.orgId, _id: { $in: details.dependsOn }, status: { $ne: 'completed' } }).session(session)) throw new AppError(409, 'Complete the dependency tasks first'); }
-    current.status = status; current.history.push({ actor_id: req.user._id, at: new Date(), status, reason: text(req.body.reason, 500) || 'Status updated' }); await current.save({ session });
-    if (status === 'completed' && details?.repeat && details.repeat !== 'none' && !details.nextTask_id) {
-      const due = new Date(current.dueAt || Date.now()); if (details.repeat === 'monthly') { const day = due.getUTCDate(); due.setUTCDate(1); due.setUTCMonth(due.getUTCMonth() + 1); const lastDay = new Date(Date.UTC(due.getUTCFullYear(), due.getUTCMonth() + 1, 0)).getUTCDate(); due.setUTCDate(Math.min(day, lastDay)); } else due.setUTCDate(due.getUTCDate() + (details.repeat === 'weekly' ? 7 : 1));
-      [nextTask] = await NvBusinessTask.create([{ org_id: current.org_id, title: current.title, description: current.description, assignee_id: current.assignee_id, location_id: current.location_id, dueAt: due, source: 'recurring', createdBy: req.user._id, history: [{ actor_id: req.user._id, at: new Date(), status: 'open', reason: 'Next recurring occurrence' }] }], { session });
-      await Detail.create([{ org_id: current.org_id, task_id: nextTask._id, priority: details.priority, team: details.team, repeat: details.repeat, checklist: details.checklist.map(item => ({ title: item.title, completed: false })) }], { session }); details.nextTask_id = nextTask._id; await details.save({ session });
-    }
-  }); } finally { await session.endSession(); } send(res, { task: await taskRecord(req), nextTaskId: nextTask?._id });
+  const result = await taskWorkflow({ scope: { _id: id(req.params.id), org_id: req.tenant.orgId }, orgId: req.tenant.orgId, actorId: req.user._id, action: 'status', status: req.body.status, reason: text(req.body.reason, 500) });
+  send(res, { task: result.task, nextTaskId: result.nextTaskId });
 }));
 function normalizeRequest(row, source) {
   if (source === 'business') return { ...row, source, requester: row.requestedBy?.name || 'Kora / Business', requesterId: row.requestedBy?._id, category: row.proposal?.category || row.kind, reason: row.proposal?.reason || '', isAi: !row.requestedBy, dueAt: row.expiresAt };

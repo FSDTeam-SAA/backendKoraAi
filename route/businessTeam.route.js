@@ -13,6 +13,7 @@ import Employee from '../model/employee.model.js';
 import Appointment from '../model/appointment.model.js';
 import '../model/customer.model.js';
 import Attendance from '../model/attendance.model.js';
+import { attendanceScope, attendanceDto } from '../utils/customerTime.js';
 import Leave from '../model/leave.model.js';
 import { NvMembership } from '../model/novyaMembership.model.js';
 import { BusinessTeamProfile as Profile, BusinessTeamFile as File } from '../model/businessTeam.model.js';
@@ -36,7 +37,9 @@ function profileData(body, tenant) {
 function appointmentScope(t, userIds) { return { employee: { $in: userIds }, $or: [{ org_id: t.orgId }, { org_id: null, createdBy: { $in: [t.ownerId, ...userIds] } }] }; }
 async function snapshot(req) {
   const t = req.tenant, employees = await Employee.find({ owner_id: t.ownerId }).populate('userId', 'name email phoneNumber profileImage isBlocked').lean(), ids = employees.map(e => e.userId?._id).filter(Boolean), timezone = validTimezone(req.user.timezone), today = dateKey(new Date(), timezone);
-  const [appointments, attendance, profiles] = await Promise.all([Appointment.find({ ...appointmentScope(t, ids), appointmentDate: { $gte: new Date(`${shiftDay(today, -1)}T00:00:00Z`), $lt: new Date(`${shiftDay(today, 2)}T00:00:00Z`) } }).lean(), Attendance.find({ userId: { $in: ids }, date: today }).lean(), Profile.find({ org_id: t.orgId }).select('-notes -history').lean()]);
+  const timeScope = await attendanceScope(t.orgId, ids);
+  const [appointments, attendance, profiles] = await Promise.all([Appointment.find({ ...appointmentScope(t, ids), appointmentDate: { $gte: new Date(`${shiftDay(today, -1)}T00:00:00Z`), $lt: new Date(`${shiftDay(today, 2)}T00:00:00Z`) } }).lean(), Attendance.find({ $and: [timeScope, { $or: [{ date: today }, { isActiveSession: true }] }] }).sort({ isActiveSession: -1 }).lean(), Profile.find({ org_id: t.orgId }).select('-notes -history').lean()]);
+  for (const row of attendance) { const live = attendanceDto(row); row.totalWorkedMinutes = live.workedMinutes; row.totalBreakMinutes = live.breakMinutes; }
   const map = new Map(profiles.map(p => [String(p.employee_id), p]));
   return employees.map(employee => { const own = appointments.filter(a => String(a.employee) === String(employee.userId?._id) && appointmentDay(a, timezone) === today); return { ...employee, profile: map.get(String(employee._id)) || {}, todayAppointments: own.filter(a => a.status !== 'cancelled').length, utilization: occupancyForDay(own, [employee], today, timezone).percent, attendance: attendance.find(a => String(a.userId) === String(employee.userId?._id)) || null }; });
 }
@@ -61,7 +64,7 @@ r.post('/', requireFreshAuth, catchAsync(async (req, res) => {
 }));
 r.get('/:id', catchAsync(async (req, res) => {
   const employee = await employeeFor(req), userId = employee.userId?._id, now = new Date(), month = new Date(now.getFullYear(), now.getMonth(), 1), since = new Date(now.getTime() - 30 * 86400000);
-  const [profile, appointments, attendance, leaves, membership, files] = await Promise.all([Profile.findOne({ employee_id: employee._id, org_id: req.tenant.orgId }).lean(), Appointment.find({ ...appointmentScope(req.tenant, [userId]), appointmentDate: { $gte: since } }).populate('customer', 'name').populate('client', 'name').sort({ appointmentDate: 1, startTime: 1 }).limit(500).lean(), Attendance.find({ userId, date: { $gte: since.toISOString().slice(0, 10) } }).lean(), Leave.find({ user: userId, endDate: { $gte: now } }).lean(), NvMembership.findOne({ org_id: req.tenant.orgId, user_id: userId }).select('permissions status').lean(), File.find({ org_id: req.tenant.orgId, employee_id: employee._id }).lean()]);
+  const [profile, appointments, attendance, leaves, membership, files] = await Promise.all([Profile.findOne({ employee_id: employee._id, org_id: req.tenant.orgId }).lean(), Appointment.find({ ...appointmentScope(req.tenant, [userId]), appointmentDate: { $gte: since } }).populate('customer', 'name').populate('client', 'name').sort({ appointmentDate: 1, startTime: 1 }).limit(500).lean(), Attendance.find({ ...(await attendanceScope(req.tenant.orgId, [userId])), date: { $gte: since.toISOString().slice(0, 10) } }).lean(), Leave.find({ user: userId, endDate: { $gte: now } }).lean(), NvMembership.findOne({ org_id: req.tenant.orgId, user_id: userId }).select('permissions status').lean(), File.find({ org_id: req.tenant.orgId, employee_id: employee._id }).lean()]);
   const recent = appointments.filter(a => a.appointmentDate >= month), done = recent.filter(a => a.status === 'completed'), minutes = attendance.reduce((sum, a) => sum + (a.totalWorkedMinutes || 0), 0);
   send(res, { employee, profile: profile || {}, appointments, attendance, leaves, membership, files, metrics: { monthAppointments: recent.filter(a => a.status !== 'cancelled').length, completed: done.length, noShows: recent.filter(a => a.status === 'no_show').length, hoursWorked: Math.round(minutes / 60 * 10) / 10, rating: employee.avgRating > 0 ? employee.avgRating : null }, generatedAt: now });
 }));

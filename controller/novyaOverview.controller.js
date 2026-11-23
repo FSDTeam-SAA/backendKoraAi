@@ -19,7 +19,7 @@ export const getOverview = catchAsync(async (req, res) => {
     NvOrganization.countDocuments({ status: "active" }),
     NvOrganization.countDocuments({ status: "onboarding" }),
     NvOrganization.aggregate([{ $match: { status: { $in: ["active", "trial"] } } }, { $group: { _id: null, mrr: { $sum: "$mrr" } } }]),
-    NvService.find().select("name status uptime30d latencyMs provider").lean(),
+    NvService.find().select("name status uptime30d latencyMs provider lastCheckAt").lean(),
     NvEscalation.countDocuments({ state: { $in: ["escalated", "in_review"] } }),
     NvEscalation.countDocuments({ state: { $in: ["escalated", "in_review"] }, priority: "urgent" }),
     NvInvoice.aggregate([
@@ -28,10 +28,10 @@ export const getOverview = catchAsync(async (req, res) => {
       { $group: { _id: { y: { $year: "$paidAt" }, m: { $month: "$paidAt" }, kind: "$lines.kind" }, amount: { $sum: { $multiply: ["$lines.qty", "$lines.unitPrice"] } } } },
     ]),
     NvLiveEvent.find({ kind: "alert" }).sort({ at: -1 }).limit(4).lean(),
-    NvIncident.find({ status: { $ne: "resolved" } }).sort({ startedAt: -1 }).limit(3).lean(),
+    NvIncident.find({ status: { $nin: ["resolved", "postmortem", "closed"] } }).sort({ startedAt: -1 }).limit(3).lean(),
     NvDeployment.findOne({ status: "succeeded" }).sort({ finishedAt: -1 }).populate("environment_id", "name").lean(),
     NvApproval.countDocuments({ status: "pending" }),
-    NvTask.countDocuments({ assignee_id: req.user._id, status: { $ne: "done" } }),
+    NvTask.countDocuments({ assignee_id: req.user._id, status: { $nin: ["done", "cancelled"] } }),
     NvUsageRecord.find({ period: monthKey() }).lean(),
     Lead.aggregate([{ $match: { status: { $in: ["qualified", "proposal"] } } }, { $group: { _id: null, value: { $sum: "$estimatedValue" }, count: { $sum: 1 } } }]),
   ]);
@@ -48,9 +48,13 @@ export const getOverview = catchAsync(async (req, res) => {
   const prev = series[series.length - 2]?.total || 0;
   const mrr = mrrAgg[0]?.mrr || 0;
 
-  const degraded = services.filter((s) => s.status !== "operational");
-  const measuredServices = services.filter((s) => Number.isFinite(s.uptime30d));
+  // Schema defaults are not telemetry. A registered service without a check
+  // must not report 100% uptime or be presented as a verified provider outage.
+  const reportedServices = services.filter((s) => s.lastCheckAt && Number.isFinite(+new Date(s.lastCheckAt)) && s.status !== "unknown");
+  const degraded = reportedServices.filter((s) => s.status !== "operational");
+  const measuredServices = reportedServices.filter((s) => Number.isFinite(s.uptime30d) && s.uptime30d >= 0 && s.uptime30d <= 100);
   const avgUptime = measuredServices.length ? measuredServices.reduce((s, x) => s + x.uptime30d, 0) / measuredServices.length : null;
+  const healthStatus = !services.length ? "no telemetry" : degraded.length ? "degraded" : reportedServices.length < services.length ? "unknown" : "operational";
 
   // usage ≥ 90% of included → expansion candidates
   const expansion = nearLimit.filter((u) => u.metrics.some((m) => m.included > 0 && m.used / m.included >= 0.9)).length;
@@ -64,7 +68,7 @@ export const getOverview = catchAsync(async (req, res) => {
     kpis: {
       monthlyRevenue: { value: mrr, currency: "EUR", changePct: prev ? Math.round(((cur - prev) / prev) * 1000) / 10 : 0 },
       activeOrganizations: { value: activeOrgs, onboarding: onboardingOrgs },
-      platformHealth: { uptimePct: avgUptime === null ? null : Math.round(avgUptime * 100) / 100, status: services.length ? (degraded.length ? "degraded" : "operational") : "no telemetry", degradedServices: degraded.map((s) => s.name) },
+      platformHealth: { uptimePct: avgUptime === null ? null : Math.round(avgUptime * 100) / 100, status: healthStatus, degradedServices: degraded.map((s) => s.name) },
       openEscalations: { value: openEsc, critical: criticalEsc },
     },
     revenueGrowth: { series, current: series[series.length - 1] || null },

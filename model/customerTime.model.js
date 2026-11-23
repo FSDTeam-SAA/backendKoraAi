@@ -1,0 +1,11 @@
+import mongoose from 'mongoose';
+const id = mongoose.Schema.Types.ObjectId;
+const lock = new mongoose.Schema({ user_id: { type: id, unique: true, required: true }, revision: { type: Number, default: 0 }, lastOccurredAt: Date, lastOperationId: String }, { timestamps: true });
+const operation = new mongoose.Schema({ org_id: { type: id, required: true }, user_id: { type: id, required: true }, operationId: { type: String, required: true }, deviceId: String, kind: String, occurredAt: Date, receivedAt: { type: Date, default: Date.now }, fingerprint: String, attendance_id: id }, { timestamps: true });
+operation.index({ org_id: 1, user_id: 1, operationId: 1 }, { unique: true });
+const correction = new mongoose.Schema({ org_id: { type: id, required: true }, user_id: { type: id, required: true }, attendance_id: { type: id, required: true }, operationId: { type: String, required: true }, fingerprint: String, reason: String, baseRevision: String, sessionIndex: Number, original: mongoose.Schema.Types.Mixed, proposed: { start: Date, end: Date, breakMinutes: Number }, status: { type: String, enum: ['pending', 'approved', 'rejected'], default: 'pending' }, decisionActor: id, decisionAt: Date, decisionReason: String, decisionOperationId: String, decisionFingerprint: String }, { timestamps: true });
+correction.index({ org_id: 1, user_id: 1, operationId: 1 }, { unique: true });
+correction.index({ org_id: 1, decisionActor: 1, decisionOperationId: 1 }, { unique: true, partialFilterExpression: { decisionOperationId: { $type: 'string' } } });
+export const CustomerTimeLock = mongoose.models.CustomerTimeLock || mongoose.model('CustomerTimeLock', lock);
+export const CustomerTimeOperation = mongoose.models.CustomerTimeOperation || mongoose.model('CustomerTimeOperation', operation);
+export const CustomerTimeCorrection = mongoose.models.CustomerTimeCorrection || mongoose.model('CustomerTimeCorrection', correction);

@@ -10,6 +10,7 @@ import { sendEmail } from "../utils/sendEmail.js";
 import {decryptMfa,totpCounter} from '../utils/novyaMfa.js';
 import {NvAuthSession} from '../model/salesExperience.model.js';
 import { staffSlugOf, isScopedStaff } from "../utils/staffIdentity.js";
+import { refreshHash } from './mobileIdentity.controller.js';
 
 // export const register = catchAsync(async (req, res) => {
 //   const { name, email, password, confirmPassword, phoneNumber, role } = req.body;
@@ -188,7 +189,9 @@ export const verifyEmail = catchAsync(async (req, res) => {
 });
 
 export const login = catchAsync(async (req, res) => {
-  const { email, password } = req.body;
+  res.set('Cache-Control', 'no-store');
+  const { email, password } = req.body || {};
+  if (typeof email !== 'string' || !email.trim() || email.length > 320 || typeof password !== 'string' || !password || password.length > 1024) throw new AppError(400, 'Work email and password are required');
 
   const user = await User.findByEmail(email).select("+password +mfa.secret");
 
@@ -220,18 +223,20 @@ export const login = catchAsync(async (req, res) => {
   };
 
   const accessToken = createToken(
-    payload,
+    { ...payload, token_use: 'access' },
     process.env.JWT_ACCESS_SECRET,
     "1d"
   );
 
   const refreshToken = createToken(
-    payload,
+    { ...payload, token_use: 'refresh' },
     process.env.JWT_REFRESH_SECRET,
     "7d"
   );
 
   user.refreshToken = refreshToken;
+  authSession.refreshTokenHash = refreshHash(refreshToken);
+  await authSession.save();
   await user.save();
 
   // Additive fields: lets each dashboard reject staff accounts of another role
