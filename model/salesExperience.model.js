@@ -6,6 +6,7 @@ export const NvSalesPreferences = model("NvSalesPreferences", {
   preferences: { type: Mixed, default: {} },
 });
 export const NvAuthSession = model("NvAuthSession", {
+  refreshTokenHash: { type: String, select: false },
   user_id: oid("User", { required: true, index: true }),
   tokenVersion: Number,
   userAgent: String,

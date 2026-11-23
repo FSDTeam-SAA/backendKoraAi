@@ -22,7 +22,12 @@ import {
 } from "../controller/emailProvider.controller.js";
 
 import { authRateLimit } from "../middleware/authRateLimit.js";
+import { mobileContext, refreshMobileSession, mobileLogout } from '../controller/mobileIdentity.controller.js';
 const router = express.Router();
+// Routine authenticated revalidation must not exhaust password-attempt limits.
+router.get('/mobile/context', protect, mobileContext);
+router.post('/mobile/logout', protect, mobileLogout);
+router.post('/refresh', authRateLimit({ limit: 60 }), refreshMobileSession);
 router.use(authRateLimit());
 
 router.post("/gmail/init", protect, initGmailOAuth);

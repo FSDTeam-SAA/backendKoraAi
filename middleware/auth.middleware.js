@@ -15,6 +15,7 @@ export const protect = catchAsync(async (req, res, next) => {
   let decoded;
   try {
     decoded = jwt.verify(token, process.env.JWT_ACCESS_SECRET);
+    if (decoded.token_use === 'refresh') throw new Error('Access token required');
   } catch (error) {
     throw new AppError(httpStatus.UNAUTHORIZED, "Invalid or expired token");
   }

@@ -2,6 +2,10 @@ import mongoose from "mongoose";
 
 const attendanceSchema = new mongoose.Schema(
   {
+    org_id: { type: mongoose.Schema.Types.ObjectId, ref: 'NvOrganization', index: true },
+    timezone: String,
+    location_id: String,
+    sessions: [{ start: { type: Date, required: true }, end: Date, breakMilliseconds: { type: Number, default: 0, min: 0 }, breakStart: Date }],
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

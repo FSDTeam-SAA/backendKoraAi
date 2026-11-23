@@ -17,6 +17,8 @@ import { assertPermission } from "../utils/novyaPermissions.js";
 import { findTenantAccess,requireTenantAccess } from "../utils/novyaTenantAccess.js";
 import { customerMetrics, customerTimeline } from "../utils/novyaCustomer.js";
 import { usagePercent, portfolioSummary } from "../utils/novyaManagementSummary.js";
+import { NvMembership } from "../model/novyaMembership.model.js";
+import mongoose from "mongoose";
 
 const DEFAULT_ONBOARDING = [
   { key: "profile", label: "Company profile completed" },
@@ -49,11 +51,20 @@ export const orgList = catchAsync(async (req, res) => {
   const [counts, usage, memberRecords, plans, riskDrivers] = await Promise.all([
     NvOrganization.aggregate([{ $group: { _id: "$status", n: { $sum: 1 } } }]),
     NvUsageRecord.find({org_id:{$in:data.map(o=>o._id)},period:monthKey()}).select("org_id metrics").lean(),
-    NvOrganization.find({_id:{$in:data.map(o=>o._id)}}).select("members").lean(),
+    NvMembership.aggregate([
+      { $match: { org_id: { $in: data.map(o => o._id) }, status: "active", $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }] } },
+      { $group: { _id: "$org_id", userIds: { $addToSet: "$user_id" } } },
+    ]),
     NvOrganization.distinct("planSlug"),
     NvOrganization.distinct("health.signals.key"),
   ]);
-  ok(res, data.map(o=>({...o,memberCount:memberRecords.find(m=>String(m._id)===String(o._id))?.members.length || 0,usagePercent:usagePercent(usage.find(u=>String(u.org_id)===String(o._id))?.metrics)})), "Organizations fetched", { meta: { ...meta, plans:plans.filter(Boolean), riskDrivers:riskDrivers.filter(Boolean), counts: Object.fromEntries(counts.map((c) => [c._id, c.n])) } });
+  ok(res, data.map(o=>{
+    const userIds = new Set((memberRecords.find(m=>String(m._id)===String(o._id))?.userIds || []).map(String));
+    // Legacy owner records need not have a separate membership yet. Count the
+    // owner once without relying on the obsolete embedded members snapshot.
+    if (o.owner_id?._id) userIds.add(String(o.owner_id._id));
+    return {...o,memberCount:userIds.size,usagePercent:usagePercent(usage.find(u=>String(u.org_id)===String(o._id))?.metrics)};
+  }), "Organizations fetched", { meta: { ...meta, plans:plans.filter(Boolean), riskDrivers:riskDrivers.filter(Boolean), counts: Object.fromEntries(counts.map((c) => [c._id, c.n])) } });
 });
 export const orgGet = orgCrud.get;
 export const orgUpdate = orgCrud.update;
@@ -173,17 +184,50 @@ export const orgUpdateAgent = catchAsync(async (req, res) => {
   ok(res, o.aiAgents, "AI agent updated");
 });
 
-export const orgMembers = catchAsync(async (req, res) => { assertId(req.params.id); const o = await NvOrganization.findById(req.params.id).select("members owner_id").populate("owner_id", "name email"); if (!o) throw new AppError(404, "Organization not found"); ok(res, { owner: o.owner_id, members: o.members }, "Members"); });
+export const orgMembers = catchAsync(async (req, res) => {
+  assertId(req.params.id);
+  const o = await NvOrganization.findById(req.params.id).select("owner_id").populate("owner_id", "name email");
+  if (!o) throw new AppError(404, "Organization not found");
+  const memberships = await NvMembership.find({ org_id: o._id, ...(o.owner_id ? { user_id: { $ne: o.owner_id._id } } : {}) })
+    .populate("user_id", "name email verificationInfo.verified").lean();
+  const members = memberships.filter(m => m.user_id).map(m => ({
+    _id: m._id, user_id: m.user_id._id, name: m.user_id.name,
+    email: m.user_id.email, role: m.role, status: m.status,
+    verified: m.user_id.verificationInfo?.verified === true,
+    expiresAt: m.expiresAt, locationIds: m.locationIds, revision: m.__v,
+  }));
+  ok(res, { owner: o.owner_id, members }, "Members");
+});
 export const orgSetMemberRole = catchAsync(async (req, res) => {
   assertId(req.params.id);
+  assertId(req.params.memberId, "membership");
   await assertPermission(req.user,"management.administer");
-  const o = await NvOrganization.findById(req.params.id);
-  const m = o?.members.id(req.params.memberId);
-  if (!m) throw new AppError(404, "Member not found");
-  ["role", "verified"].forEach((k) => req.body[k] !== undefined && (m[k] = req.body[k]));
-  await o.save();
-  await logAudit(req,{action:"Organization membership updated",category:"access",entityType:"NvOrganization",entityId:o._id,entityName:o.name,meta:{memberId:m._id,role:m.role,verified:m.verified}});
-  ok(res, m, "Member updated");
+  const o = await NvOrganization.findById(req.params.id).select("owner_id name");
+  if (!o) throw new AppError(404, "Organization not found");
+  const { role, revision } = req.body;
+  if (Object.keys(req.body).some(key => !["role", "revision"].includes(key)) ||
+      !["manager", "employee", "front_desk", "billing"].includes(role) || !Number.isInteger(revision))
+    throw new AppError(400, "Choose an organization role and current revision; identity verification and capability grants cannot be edited here");
+  let updated, previous;
+  await mongoose.connection.transaction(async session => {
+    const member = await NvMembership.findOne({ _id: req.params.memberId, org_id: o._id }).session(session);
+    if (!member) throw new AppError(404, "Membership not found");
+    if (String(member.user_id) === String(o.owner_id) || member.role === "owner")
+      throw new AppError(403, "Ownership transfer requires a separate reviewed migration");
+    if (String(member.user_id) === String(req.user._id)) throw new AppError(403, "Use an independent administrator for your own membership change");
+    if (member.status !== "active" || (member.expiresAt && member.expiresAt <= new Date()))
+      throw new AppError(409, "Only an active, unexpired membership can be changed");
+    if (member.__v !== revision) throw new AppError(409, "Membership changed. Refresh before saving");
+    previous = member.role;
+    if (previous === role) { updated = member.toObject(); return; }
+    // Roles and explicit capability grants are separate. Never manufacture
+    // capabilities or change identity verification from this editor.
+    member.role = role; member.increment(); await member.save({ session });
+    await User.updateOne({ _id: member.user_id }, { $inc: { tokenVersion: 1 } }, { session });
+    updated = member.toObject();
+  });
+  await logAudit(req,{action:previous === role ? "Organization membership reviewed" : "Organization membership role updated",category:"access",entityType:"NvMembership",entityId:updated._id,entityName:o.name,before:{role:previous},after:{role},meta:{orgId:o._id,userId:updated.user_id}});
+  ok(res, { _id: updated._id, role: updated.role, status: updated.status, revision: updated.__v }, previous === role ? "Membership unchanged" : "Membership updated; existing sessions revoked");
 });
 
 export const orgIntegrations = catchAsync(async (req, res) => { assertId(req.params.id); const o = await NvOrganization.findById(req.params.id).select("integrations"); if (!o) throw new AppError(404, "Organization not found"); ok(res, o.integrations, "Integrations"); });
