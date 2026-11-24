@@ -6,12 +6,15 @@ import { mobileIdentity } from '../controller/mobileIdentity.controller.js';
 import { NvOrganization } from '../model/novyaOrg.model.js';
 import { NvBusinessTask } from '../model/novyaBusiness.model.js';
 import User from '../model/user.model.js';
+import Employee from '../model/employee.model.js';
+import Leave from '../model/leave.model.js';
 import Appointment from '../model/appointment.model.js';
 import { dateKey, shiftDay, validDay, validTimezone } from '../utils/businessOverview.js';
 import { businessWallTime } from './businessSchedule.route.js';
 import { BusinessTaskDetail } from '../model/businessOperations.model.js';
 import { taskWorkflow, mobileTaskView } from '../utils/businessTaskWorkflow.js';
 import customerMobileTime from './customerMobileTime.route.js';
+import mobileExtras from './businessMobileExtras.route.js';
 
 const r = express.Router();
 const allowed = (scope, key) => scope.permissions.some(p => p === '*' || p === key || p === `${key.split('.')[0]}.*`);
@@ -30,6 +33,7 @@ r.use(catchAsync(async (req, res, next) => {
   next();
 }));
 r.use('/time', customerMobileTime);
+r.use(mobileExtras);
 function range(req, home = false) {
   const from = (home ? req.query.date : req.query.from) || dateKey(new Date(), validTimezone(req.user.timezone));
   const to = home ? from : req.query.to || from;
@@ -99,21 +103,47 @@ async function taskView(req, task) {
   const view = mobileTaskView(task, details, task.status !== 'cancelled' && allowed(req.mobile, 'tasks.read') && allowed(req.mobile, 'tasks.write'));
   return { ...view, remainingChecklist, remainingDependencies, actions: view.actions.filter(action => action !== 'completed' || !remainingChecklist && !remainingDependencies) };
 }
+// Planned working hours for the signed-in team member on a day (null for owners without a staff record).
+// Current UTC offset of a timezone in minutes, so clients can show business wall time.
+export function utcOffsetMinutes(timezone, at = new Date()) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: timezone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(at).map(x => [x.type, x.value]));
+  return Math.round((Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:00Z`) - Math.floor(at.getTime() / 60000) * 60000) / 60000);
+}
+async function shiftFor(req, day) {
+  const staff = await Employee.findOne({ userId: req.user._id, owner_id: req.org.owner_id }).select('workingHours daysOff position').lean();
+  if (!staff) return null;
+  const weekday = new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' }).toLowerCase();
+  const at = new Date(`${day}T12:00:00Z`);
+  const leave = await Leave.exists({ user: req.user._id, status: 'Approved', startDate: { $lte: at }, endDate: { $gte: new Date(`${day}T00:00:00Z`) } });
+  const off = !!leave || (staff.daysOff || []).map(d => d.toLowerCase()).includes(weekday);
+  const minutes = value => { const [h, m] = String(value || '').split(':').map(Number); return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : null; };
+  const daily = minutes(staff.workingHours?.end) !== null && minutes(staff.workingHours?.start) !== null ? Math.max(0, minutes(staff.workingHours.end) - minutes(staff.workingHours.start)) : 0;
+  return { start: off ? null : staff.workingHours?.start || null, end: off ? null : staff.workingHours?.end || null, status: leave ? 'leave' : off ? 'day_off' : 'scheduled', position: staff.position || '', dailyMinutes: daily, weekMinutes: daily * Math.max(0, 7 - new Set((staff.daysOff || []).map(d => d.toLowerCase())).size) };
+}
 r.get('/home', catchAsync(async (req, res) => {
   const period = range(req, true), calendar = allowed(req.mobile, 'calendar.read'), tasks = allowed(req.mobile, 'tasks.read');
   const schedule = calendar ? await appointments(req, period) : [];
   const work = tasks ? await NvBusinessTask.find({ ...taskScope(req), status: { $nin: ['completed', 'cancelled'] } }).sort({ dueAt: 1, _id: 1 }).limit(101).lean() : [];
-  res.json({ success: true, data: { organization: { id: req.mobile.id, name: req.mobile.name }, experience: req.mobile.experience, date: period.from, timezone: validTimezone(req.user.timezone), generatedAt: new Date(), capabilities: { calendar, tasks, timeReview: String(req.org.owner_id) === String(req.user._id), taskWrite: allowed(req.mobile, 'tasks.read') && allowed(req.mobile, 'tasks.write') }, appointments: schedule, tasks: work.slice(0, 100).map(taskDto), tasksTruncated: work.length > 100 } });
+  const shift = await shiftFor(req, period.from);
+  res.json({ success: true, data: { organization: { id: req.mobile.id, name: req.mobile.name }, experience: req.mobile.experience, date: period.from, timezone: validTimezone(req.user.timezone), utcOffsetMinutes: utcOffsetMinutes(validTimezone(req.user.timezone)), generatedAt: new Date(), capabilities: { calendar, tasks, timeReview: String(req.org.owner_id) === String(req.user._id), taskWrite: allowed(req.mobile, 'tasks.read') && allowed(req.mobile, 'tasks.write') }, appointments: schedule, tasks: work.slice(0, 100).map(taskDto), tasksTruncated: work.length > 100, shift } });
 }));
 r.get('/schedule', catchAsync(async (req, res) => {
   requireCapability(req, 'calendar.read'); const period = range(req);
-  res.json({ success: true, data: { ...period, timezone: validTimezone(req.user.timezone), generatedAt: new Date(), appointments: await appointments(req, period) } });
+  res.json({ success: true, data: { ...period, timezone: validTimezone(req.user.timezone), utcOffsetMinutes: utcOffsetMinutes(validTimezone(req.user.timezone)), generatedAt: new Date(), appointments: await appointments(req, period), shift: period.from === period.to ? await shiftFor(req, period.from) : null } });
 }));
 r.get('/appointments/:id', catchAsync(async (req, res) => {
   requireCapability(req, 'calendar.read'); assertId(req.params.id);
   const row = (await appointments(req, {}, req.params.id))[0];
   if (!row) throw new AppError(404, 'Appointment not found');
-  res.json({ success: true, data: { ...row, timezone: validTimezone(req.user.timezone) } });
+  const raw = await Appointment.findById(row.id).select('bookingAttempt_id createdBy customer client').lean();
+  const customerAccess = allowed(req.mobile, 'customers.read'), customerId = raw?.customer || raw?.client || null;
+  let customerStatus = null;
+  if (customerAccess && customerId) {
+    const visits = await Appointment.countDocuments({ $or: [{ customer: customerId }, { client: customerId }], status: 'completed', _id: { $ne: raw._id }, ...(req.org ? { $and: [{ $or: [{ org_id: req.org._id }, { org_id: null, createdBy: req.org.owner_id }] }] } : {}) });
+    customerStatus = visits >= 3 ? 'Regular' : visits >= 1 ? 'Returning' : 'New';
+  }
+  const minutes = row.startsAt && row.endsAt ? Math.round((Date.parse(row.endsAt) - Date.parse(row.startsAt)) / 60000) : null;
+  res.json({ success: true, data: { ...row, timezone: validTimezone(req.user.timezone), durationMinutes: minutes, bookingSource: raw?.bookingAttempt_id ? 'Website' : String(raw?.createdBy) === String(req.org.owner_id) ? 'Owner' : 'Team', customerStatus, customerId: customerAccess && req.mobile.experience === 'owner' && customerId ? String(customerId) : null } });
 }));
 r.get('/tasks/:id', catchAsync(async (req, res) => {
   requireCapability(req, 'tasks.read'); assertId(req.params.id);
