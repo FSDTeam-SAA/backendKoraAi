@@ -13,6 +13,7 @@ import User from '../model/user.model.js';
 import Customer from '../model/customer.model.js';
 import Request from '../model/request.model.js';
 import Leave from '../model/leave.model.js';
+import { createNotifications } from '../utils/notification.service.js';
 import { BusinessTaskDetail as Detail, BusinessTaskTemplate as Template, BusinessWorkflow as Workflow, BusinessOperationAsset as Asset, BusinessRequestDraft as RequestDraft } from '../model/businessOperations.model.js';
 const r = express.Router();
 const id = value => { if (!mongoose.isValidObjectId(value)) throw new AppError(400, 'Invalid record identifier'); return value; };
@@ -131,6 +132,9 @@ r.post('/requests/:source/:id/decision', requireFreshAuth, catchAsync(async (req
     const filter = { _id: row._id, ...(row.source === 'employee' ? { owner_id: req.tenant.ownerId, status: 'pending' } : { user: row.requesterId, status: 'Pending' }) };
     const update = row.source === 'employee' ? { status, adminNote: reason } : { status: status[0].toUpperCase() + status.slice(1), reviewedBy: req.user._id, reviewNote: reason };
     const changed = await (row.source === 'employee' ? Request : Leave).updateOne(filter, { $set: update }); if (!changed.modifiedCount) throw new AppError(409, 'Request already decided');
+    // The employee learns the outcome in the app (bell + Notifications), as with web decisions.
+    const label = row.source === 'leave' ? `${row.leaveType || 'Leave'} request` : `${String(row.type || 'request').replaceAll('_', ' ')} request`;
+    await createNotifications({ recipient: row.requesterId, sender: req.user._id, type: row.source === 'leave' ? 'leave' : 'system', title: `${label[0].toUpperCase()}${label.slice(1)} ${status}`, body: reason || (status === 'approved' ? 'Your manager approved this request.' : 'Your manager declined this request.'), link: '/requests', ...(row.source === 'leave' ? { reference: row._id, referenceModel: 'Leave' } : {}), metadata: { source: row.source, requestId: String(row._id), status } }).catch(() => {});
   }
   send(res, await requestRecord(req));
 }));
