@@ -8,6 +8,7 @@ import { validDay, dateKey, shiftDay, validTimezone } from '../utils/businessOve
 import { assertId } from '../utils/novyaHelpers.js';
 import AppError from '../errors/AppError.js';
 import catchAsync from '../utils/catchAsync.js';
+import { createNotifications } from '../utils/notification.service.js';
 
 const r = express.Router();
 const send = (res, data) => res.json({ success: true, data });
@@ -99,6 +100,8 @@ r.patch('/corrections/:id/decision', catchAsync(async (req, res) => {
     }
     request.status = b.decision === 'approve' ? 'approved' : 'rejected'; request.decisionAt = new Date(); request.decisionActor = req.user._id; request.decisionReason = b.reason.trim(); request.decisionOperationId = b.operationId; request.decisionFingerprint = fingerprint; await request.save({ session });
   }); } catch (e) { if (e.code === 11000) throw new AppError(409, 'Decision operation already used'); throw e; }
-  send(res, { correction: correctionDto(await CustomerTimeCorrection.findById(req.params.id)), replayed });
+  const decided = await CustomerTimeCorrection.findById(req.params.id);
+  if (!replayed) await createNotifications({ recipient: decided.user_id, sender: req.user._id, type: 'system', title: `Time correction ${decided.status}`, body: decided.decisionReason || '', link: '/time', metadata: { source: 'correction', correctionId: String(decided._id), status: decided.status } }).catch(() => {});
+  send(res, { correction: correctionDto(decided), replayed });
 }));
 export default r;
