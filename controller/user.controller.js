@@ -231,6 +231,7 @@ export const changePassword = catchAsync(async (req, res) => {
   }
 
   user.password = newPassword;
+  user.mustChangePassword = false;
   user.tokenVersion = (user.tokenVersion || 0) + 1;
   user.refreshToken = null;
   await user.save();

@@ -92,7 +92,12 @@ export const seoAudit = catchAsync(async (req, res) => {
 export const serviceCrud = makeCrud(W.NvSiteService, { label: "Service", searchFields: ["name"], filterFields: ["website_id", "active"] });
 export const productCrud = makeCrud(W.NvSiteProduct, { label: "Product", searchFields: ["name", "sku"], filterFields: ["website_id", "active"] });
 export const orderCrud = makeCrud(W.NvSiteOrder, { label: "Order", searchFields: ["order_code", "customer.name", "customer.email"], filterFields: ["website_id", "status"], codeField: "order_code", codePrefix: "ORD",
-  beforeCreate: (b) => ({ ...b, total: (b.items || []).reduce((s, i) => s + i.qty * i.unitPrice, 0) }) });
+  beforeCreate: async (b) => {
+    assertId(b.website_id, "website_id");
+    if (!(await W.NvWebsite.exists({ _id: b.website_id }))) throw new AppError(404, "Website not found");
+    if (!Array.isArray(b.items) || !b.items.length || b.items.some((i) => !(Number(i?.qty) > 0) || !(Number(i?.unitPrice) >= 0))) throw new AppError(400, "At least one item with a positive quantity and a valid unit price is required");
+    return { ...b, total: b.items.reduce((s, i) => s + Number(i.qty) * Number(i.unitPrice), 0) };
+  } });
 export const blogCrud = makeCrud(W.NvBlogPost, { label: "Blog post", searchFields: ["title", "tags"], filterFields: ["website_id", "status"], beforeCreate: (b, req) => ({ ...b, author_id: req.user._id, slug: b.slug || slugify(b.title), body: sanitizeHtml(b.body) }), beforeUpdate: (b, d) => { if (b.body !== undefined) b.body = sanitizeHtml(b.body); if (b.status === "published" && d.status !== "published") b.publishedAt = new Date(); return b; } });
 export const blogDraft = catchAsync(async (req, res) => {
   const { topic, website_id } = req.body;

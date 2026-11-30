@@ -254,6 +254,7 @@ export const login = catchAsync(async (req, res) => {
       role: user.role,
       staffRole,
       scopedStaff,
+      mustChangePassword: !!user.mustChangePassword,
       profileImage: user.profileImage || { public_id: "", url: "" },
       accessToken,
       refreshToken,
@@ -350,6 +351,7 @@ export const resetPassword = catchAsync(async (req, res) => {
   }
 
   user.password = password;
+  user.mustChangePassword = false;
   user.tokenVersion = (user.tokenVersion || 0) + 1;
   user.refreshToken = "";
   user.clearResetPasswordOTP();

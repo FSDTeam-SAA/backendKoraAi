@@ -93,7 +93,7 @@ export const memberInvite = catchAsync(async (req, res) => {
   let user = await User.findOne({ email: email.toLowerCase() });
   if (user && user.role !== "admin") throw new AppError(409, "This email belongs to a non-staff account. Use a separate internal account.");
   let tempPassword;
-  if (!user) { tempPassword = genCode("Tmp").replace("-", "") + "!a"; user = await User.create({ name, email: email.toLowerCase(), password: tempPassword, role: "admin", verificationInfo: { verified: true } }); }
+  if (!user) { tempPassword = genCode("Tmp").replace("-", "") + "!a"; user = await User.create({ name, email: email.toLowerCase(), password: tempPassword, role: "admin", mustChangePassword: true, verificationInfo: { verified: true } }); }
   const m = await NvTeamMember.create({ member_code: genCode("NOV"), user_id: user._id, name, email: email.toLowerCase(), title, department_id, role_id, manager_id, status: "invited", employment: { startDate, contractType }, lifecycle: [{ stage: "Invited", date: new Date() }] });
   await NvOnboarding.create({ member_id: m._id, kind: "onboarding", tasks: ["Sign employment agreement", "Set up accounts & 2FA", "Equipment assigned", "Meet manager", "Complete security training"].map((label) => ({ label, owner: "HR" })) });
   await logAudit(req, { action: "Team member invited", category: "access", entityType: "NvTeamMember", entityId: m._id, entityName: name });
@@ -149,7 +149,7 @@ export const deptList = catchAsync(async (req, res) => {
 });
 export const deptCreate = deptCrud.create; export const deptUpdate = deptCrud.update; export const deptDelete = deptCrud.remove; export const deptGet = deptCrud.get;
 
-const roleCrud = makeCrud(NvRole, { label: "Role", searchFields: ["name"], beforeCreate: (b) => ({ ...b, slug: b.slug || b.name.toLowerCase().replace(/\W+/g, "-") }),
+const roleCrud = makeCrud(NvRole, { label: "Role", searchFields: ["name"], beforeCreate: (b) => { if (typeof b.name !== "string" || !b.name.trim()) throw new AppError(400, "Role name is required"); return { ...b, name: b.name.trim(), slug: b.slug || b.name.trim().toLowerCase().replace(/\W+/g, "-") }; },
   allowed: ["name", "slug", "description", "permissions", "level"],
   beforeUpdate: async (body, doc, req) => {
     if (body.permissions !== undefined && await NvTeamMember.exists({ user_id: req.user._id, role_id: doc._id })) throw new AppError(403, "Another administrator must change your own role permissions");
@@ -174,6 +174,7 @@ export const timeOffCreate = catchAsync(async (req, res) => {
   const { member_id, startDate, endDate, type, reason } = req.body;
   if (!member_id || !startDate || !endDate) throw new AppError(400, "member_id, startDate, endDate are required");
   assertId(member_id, "member_id");
+  if (!(await NvTeamMember.exists({ _id: member_id }))) throw new AppError(404, "Team member not found");
   if (!Number.isFinite(new Date(startDate).getTime()) || !Number.isFinite(new Date(endDate).getTime()) || new Date(endDate) < new Date(startDate)) throw new AppError(400, "Absence end date must be on or after its start date");
   const days = Math.max(1, Math.round((new Date(endDate) - new Date(startDate)) / 86400000) + 1);
   created(res, await NvTimeOff.create({ member_id, startDate, endDate, type, reason, days, status: req.body.record ? "approved" : "pending", decidedBy: req.body.record ? req.user._id : undefined }), "Time off recorded");
@@ -192,7 +193,7 @@ export const absenceCalendar = catchAsync(async (req, res) => {
 });
 
 // ═════════ Performance ═════════
-export const reviewCrud = makeCrud(NvPerformanceReview, { label: "Performance review", filterFields: ["member_id", "status", "period"], populate: [{ path: "member_id", select: "name title member_code" }], beforeCreate: (b, req) => ({ ...b, reviewer_id: b.reviewer_id || req.user._id }),
+export const reviewCrud = makeCrud(NvPerformanceReview, { label: "Performance review", filterFields: ["member_id", "status", "period"], populate: [{ path: "member_id", select: "name title member_code" }], beforeCreate: async (b, req) => { assertId(b.member_id, "member_id"); if (!(await NvTeamMember.exists({ _id: b.member_id }))) throw new AppError(404, "Team member not found"); return { ...b, reviewer_id: b.reviewer_id || req.user._id }; },
   beforeUpdate: (b, doc) => (b.status === "submitted" && doc.status !== "submitted" ? { ...b, submittedAt: new Date() } : b) });
 export const performanceOverview = catchAsync(async (req, res) => {
   const [avg, dist, due] = await Promise.all([NvPerformanceReview.aggregate([{ $match: { status: { $ne: "draft" } } }, { $group: { _id: null, avg: { $avg: "$rating" } } }]), NvPerformanceReview.aggregate([{ $match: { status: { $ne: "draft" } } }, { $group: { _id: { $round: ["$rating", 0] }, n: { $sum: 1 } } }, { $sort: { _id: 1 } }]), NvTeamMember.find({ "employment.nextReviewAt": { $lte: new Date(Date.now() + 30 * 86400000) }, status: "active" }).select("name title employment.nextReviewAt").lean()]);

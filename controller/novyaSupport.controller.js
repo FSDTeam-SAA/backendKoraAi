@@ -8,7 +8,7 @@ import { NvOrganization } from "../model/novyaOrg.model.js";
 import { createApproval } from "../utils/novyaApprovals.js";
 import { getExecutor } from "../utils/novyaExecutors.js";
 
-const slugify = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+const slugify = (s, field = "name") => { if (typeof s !== "string" || !s.trim()) throw new AppError(400, field + " is required"); return s.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, ""); };
 const slaFor = async (queueId, priority) => {
   const q = queueId ? await NvQueue.findById(queueId).lean() : null;
   const fr = (q?.sla?.firstResponseMin ?? 60) * (priority === "urgent" ? 0.25 : priority === "high" ? 0.5 : 1);
@@ -178,7 +178,7 @@ export const autoReview = catchAsync(async (req, res) => {
 });
 
 // ═════════ Help center ═════════
-const articleCrud = makeCrud(NvArticle, { label: "Article", searchFields: ["title", "body", "tags"], filterFields: ["status", "category", "audience"], beforeCreate: (b, req) => ({ ...b, author_id: req.user._id, slug: b.slug || `${slugify(b.title)}-${genCode("A").slice(2, 6)}` }),
+const articleCrud = makeCrud(NvArticle, { label: "Article", searchFields: ["title", "body", "tags"], filterFields: ["status", "category", "audience"], beforeCreate: (b, req) => ({ ...b, author_id: req.user._id, slug: b.slug || `${slugify(b.title, "title")}-${genCode("A").slice(2, 6)}` }),
   beforeUpdate: (b, doc, req) => { if (b.body !== undefined && b.body !== doc.body) { doc.versions.push({ version: doc.version, title: doc.title, body: doc.body, by: req.user._id }); doc.version += 1; } if (b.status === "published" && doc.status !== "published") b.publishedAt = new Date(); return b; } });
 export const articleList = articleCrud.list; export const articleGet = articleCrud.get; export const articleCreate = articleCrud.create; export const articleUpdate = articleCrud.update; export const articleDelete = articleCrud.remove;
 export const articleFeedback = catchAsync(async (req, res) => { assertId(req.params.id); const a = await NvArticle.findByIdAndUpdate(req.params.id, { $inc: req.body.helpful ? { helpfulYes: 1 } : { helpfulNo: 1 } }, { returnDocument: 'after' }); if (!a) throw new AppError(404, "Article not found"); ok(res, { helpfulYes: a.helpfulYes, helpfulNo: a.helpfulNo }, "Thanks for the feedback"); });

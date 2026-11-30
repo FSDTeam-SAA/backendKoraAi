@@ -43,7 +43,7 @@ import serviceRoute        from "../route/service.route.js";
 import subscriptionRoute   from "../route/subscription.route.js";
 import notifyRoute   from "../route/notify.route.js";
 import emailProviderRoute from "../route/emailProvider.route.js";
-import {protect} from '../middleware/auth.middleware.js';
+import {protect, requirePasswordChanged} from '../middleware/auth.middleware.js';
 import {requirePermission} from '../utils/novyaPermissions.js';
 import businessRouter from '../route/novyaBusiness.route.js';
 import staffRouter from '../route/novyaStaff.route.js';
@@ -66,11 +66,11 @@ import frontDeskExperienceRouter from '../route/frontDeskExperience.route.js';
 import hrExperienceRouter from '../route/hrExperience.route.js';
 const router = express.Router();
 // Individually authenticated, tenant-scoped reception operations.
-router.use('/front-desk',protect,frontDeskExperienceRouter);
-router.use('/hr-experience',protect,hrExperienceRouter);
-router.use('/sales-experience',protect,salesExperienceRouter);
-router.use('/support-experience',protect,supportExperienceRouter);
-router.use('/dev-experience',protect,developerExperienceRouter);
+router.use('/front-desk',protect,requirePasswordChanged,frontDeskExperienceRouter);
+router.use('/hr-experience',protect,requirePasswordChanged,hrExperienceRouter);
+router.use('/sales-experience',protect,requirePasswordChanged,salesExperienceRouter);
+router.use('/support-experience',protect,requirePasswordChanged,supportExperienceRouter);
+router.use('/dev-experience',protect,requirePasswordChanged,developerExperienceRouter);
 router.use('/business',protect,businessRouter);
 router.use('/staff',protect,staffRouter);
 router.use('/learn',protect,requirePermission('learn.read'),learnRouter);
@@ -95,7 +95,7 @@ router.use("/notification", notificationRoute);
 router.use("/ai-data", aiDataRoutes);
 
 
-router.use("/admin", protect, requirePermission('platform.administer'), adminRoute);
+router.use("/admin", protect, requirePasswordChanged, requirePermission('platform.administer'), adminRoute);
 router.use("/partners",        salePartnerRoute);
 router.use("/territories",     territoryRoute);
 router.use("/customers",       customerRoute);

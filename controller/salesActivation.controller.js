@@ -36,6 +36,7 @@ export const activateSales = catchAsync(async (req, res) => {
     throw new AppError(401, "The invitation or temporary password is invalid");
   user.password = password;
   user.verificationInfo.verified = true;
+  user.mustChangePassword = false;
   user.tokenVersion = (user.tokenVersion || 0) + 1;
   user.refreshToken = "";
   await user.save();
@@ -65,6 +66,7 @@ export const activateStaff = catchAsync(async (req, res) => {
     throw new AppError(401, "The invitation or temporary password is invalid");
   user.password = password;
   user.verificationInfo.verified = true;
+  user.mustChangePassword = false;
   user.tokenVersion = (user.tokenVersion || 0) + 1;
   user.refreshToken = "";
   await user.save();

@@ -294,6 +294,8 @@ export const orgReactivate = catchAsync(async (req, res) => {
   created(res, {approval,impact}, "Reactivation submitted for independent approval");
 });
 export const orgChangePlan = catchAsync(async (req, res) => {
+  // Plan changes are not available here until they are wired to the Stripe billing flow (the executor always refuses).
+  throw new AppError(409, "Plan changes are not available from the admin dashboard yet; use the subscription billing flow");
   const params = { org_id: req.params.id, plan_slug: req.body.plan_slug, billing_cycle: req.body.billing_cycle };
   const impact = await previewExecutor("change_plan", params);
   const approval = await createApproval({ type: "plan_change", title: "Plan change", entityType: "NvOrganization", entity_id: req.params.id, org_id: req.params.id, user: req.user, executor: { kind: "change_plan", params } });
@@ -313,11 +315,12 @@ export const orgOnboardingTask = catchAsync(async (req, res) => {
 });
 
 // ═════════ Contracts ═════════
-export const contractCrud = makeCrud(NvContract, { label: "Contract", searchFields: ["title", "contract_code"], filterFields: ["org_id", "status", "type"], codeField: "contract_code", codePrefix: "CTR", populate: [{ path: "org_id", select: "name org_code" }] });
+const assertOrgExists = async (id) => { assertId(id, "org_id"); if (!(await NvOrganization.exists({ _id: id }))) throw new AppError(404, "Organization not found"); };
+export const contractCrud = makeCrud(NvContract, { label: "Contract", searchFields: ["title", "contract_code"], filterFields: ["org_id", "status", "type"], codeField: "contract_code", codePrefix: "CTR", populate: [{ path: "org_id", select: "name org_code" }], beforeCreate: async (b) => { await assertOrgExists(b.org_id); return b; } });
 
 // ═════════ Plans & Billing ═════════
 export const invoiceCrud = makeCrud(NvInvoice, { label: "Invoice", searchFields: ["invoice_no"], filterFields: ["org_id", "status", "period"], codeField: "invoice_no", codePrefix: "INV", populate: [{ path: "org_id", select: "name org_code" }], defaultSort: "issuedAt",
-  beforeCreate: (b) => ({ ...b, invoice_no: b.invoice_no || `INV-${new Date().getFullYear()}-${genCode("N").slice(2)}`, dueAt: b.dueAt || new Date(Date.now() + 14 * 86400000) }) });
+  beforeCreate: async (b) => (await assertOrgExists(b.org_id), { ...b, invoice_no: b.invoice_no || `INV-${new Date().getFullYear()}-${genCode("N").slice(2)}`, dueAt: b.dueAt || new Date(Date.now() + 14 * 86400000) }) });
 
 export const markInvoicePaid = catchAsync(async (req, res) => {
   assertId(req.params.id);

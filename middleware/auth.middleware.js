@@ -38,6 +38,15 @@ export const protect = catchAsync(async (req, res, next) => {
   next();
 });
 
+// Accounts still on a temporary (invite) password must set their own before using admin APIs.
+// /user/change-password and /auth/* stay reachable because they are mounted outside the guarded routers.
+export const requirePasswordChanged = (req, res, next) => {
+  if (req.user?.mustChangePassword) {
+    return next(new AppError(httpStatus.FORBIDDEN, "Password change required: set a new password before continuing"));
+  }
+  next();
+};
+
 // only employee
 export const isEmployee = catchAsync(async (req, res, next) => {
   if (req.user?.role !== "employee") {

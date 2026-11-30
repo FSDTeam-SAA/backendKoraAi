@@ -5,7 +5,8 @@ import { NvWorkflowRun } from "../model/novyaOps.model.js";
 import { NvEscalation } from "../model/novyaSupport.model.js";
 import { NvPayout,NvLeadOffer } from "../model/novyaSales.model.js";
 import { NvRefund } from "../model/novyaFinance.model.js";
-import { runExecutor, getExecutor } from "./novyaExecutors.js";
+import { runExecutor, getExecutor, executorPermissionFor } from "./novyaExecutors.js";
+import { assertPermission } from "./novyaPermissions.js";
 import { NvLiveEvent } from "../model/novyaLive.model.js";
 import { createNotifications } from "./notification.service.js";
 import { genCode } from "./novyaHelpers.js";
@@ -41,6 +42,12 @@ export const decideApproval = async (approval, { decision, note = "", user, req,
   if (decision === 'approve' && approval.entityType === 'NvAction' && approval.action_id &&
       !await NvAction.exists({ _id: approval.action_id, status: { $in: ['draft', 'pending_approval'] } }))
     throw new AppError(409, 'The action is no longer awaiting approval');
+  // The approver must hold the permission the action needs; otherwise the approval would be recorded and then fail.
+  const requiredPermission = decision === "approve" && executeNow ? executorPermissionFor(approval.executor?.kind) : null;
+  if (requiredPermission) {
+    try { await assertPermission(user, requiredPermission); }
+    catch { throw new AppError(403, `You cannot approve this request: it needs the "${requiredPermission}" permission, which your role does not have`); }
+  }
   // Claim the pending decision before execution so parallel clicks cannot run an action twice.
   if (approval._id) {
     const claim = await NvApproval.updateOne({ _id:approval._id,status:"pending" }, { $set:{ status:decision === "reject" ? "rejected" : "approved",decision:{ by:user?._id,at:new Date(),note } } });

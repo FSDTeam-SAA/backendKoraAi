@@ -7,6 +7,8 @@ const userSchema = new Schema(
     name: { type: String, required: true, trim: true },
     isBlocked: { type: Boolean, default: false, index: true },
     tokenVersion: { type: Number, default: 0, min: 0 },
+    // Set for accounts created with a temporary password (staff invites); cleared once the user picks their own.
+    mustChangePassword: { type: Boolean, default: false },
     mfa: {
       enabled:{type:Boolean,default:false},
       secret:{type:String,select:false},

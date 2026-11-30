@@ -1,5 +1,5 @@
 import express from "express";
-import { protect, isAdmin } from "../middleware/auth.middleware.js";
+import { protect, isAdmin, requirePasswordChanged } from "../middleware/auth.middleware.js";
 import { getOverview } from "../controller/novyaOverview.controller.js";
 import kora from "./novyaKora.route.js";
 import ops from "./novyaOps.route.js";
@@ -24,7 +24,7 @@ import external from "./novyaExternal.route.js";
 
 const router = express.Router();
 router.use("/external",external);
-router.use(protect, isAdmin, requirePermission('platform.administer'));
+router.use(protect, isAdmin, requirePasswordChanged, requirePermission('platform.administer'));
 router.get("/context", catchAsync(async (req,res) => {
   const member = await NvTeamMember.findOne({ user_id:req.user._id }).populate("role_id","name permissions").lean();
   if (member && !["active","invited","on_leave"].includes(member.status)) throw new AppError(403,"This staff account is inactive");

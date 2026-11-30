@@ -328,8 +328,10 @@ export const getExecutor = (kind) => {
 };
 
 export const previewExecutor = (kind, params = {}) => getExecutor(kind).preview(params);
+export const executorPermissions={change_plan:'billing.write',extend_trial:'billing.write',approve_refund:'finance.approve',release_payout:'finance.payouts.manage',suspend_organization:'management.administer',reactivate_organization:'management.administer',restrict_access:'management.administer',grant_tenant_access:'management.administer',assign_territory:'sales.team',change_commission:'finance.commission.manage',unlock_account:'management.write'};
+export const executorPermissionFor = (kind) => executorPermissions[kind] || null;
 export const runExecutor = async (kind, params = {}, ctx = {}) => {
-  const permissions={change_plan:'billing.write',extend_trial:'billing.write',approve_refund:'finance.approve',release_payout:'finance.payouts.manage',suspend_organization:'management.administer',reactivate_organization:'management.administer',restrict_access:'management.administer',grant_tenant_access:'management.administer',assign_territory:'sales.team',change_commission:'finance.commission.manage',unlock_account:'management.write'};
+  const permissions=executorPermissions;
   if(permissions[kind]){
     if(!ctx.req?.user)throw new AppError(403,'Authenticated execution context required');
     await assertPermission(ctx.req.user,permissions[kind]);

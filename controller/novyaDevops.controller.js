@@ -8,7 +8,7 @@ import { NvLiveEvent } from "../model/novyaLive.model.js";
 import { pushLiveEvent } from "./novyaLive.controller.js";
 
 // ═════════ Services / System Health ═════════
-const serviceCrud = makeCrud(NvService, { label: "Service", searchFields: ["name", "provider"], filterFields: ["status", "kind", "provider"], beforeCreate: (b) => ({ ...b, slug: b.slug || b.name.toLowerCase().replace(/\W+/g, "-") }) });
+const serviceCrud = makeCrud(NvService, { label: "Service", searchFields: ["name", "provider"], filterFields: ["status", "kind", "provider"], beforeCreate: (b) => { if (typeof b.name !== "string" || !b.name.trim()) throw new AppError(400, "Service name is required"); return { ...b, slug: b.slug || b.name.trim().toLowerCase().replace(/\W+/g, "-") }; } });
 export const serviceList = serviceCrud.list; export const serviceCreate = serviceCrud.create; export const serviceUpdate = serviceCrud.update; export const serviceDelete = serviceCrud.remove; export const serviceGet = serviceCrud.get;
 
 /** POST /devops/services/:id/status — set/ingest status; creates a live alert on degradation */
@@ -80,6 +80,7 @@ export const traceGet = catchAsync(async (req, res) => {
 });
 /** POST /devops/traces — ingestion endpoint for the platform's tracing pipeline (also used for tests) */
 export const traceIngest = catchAsync(async (req, res) => {
+  if (typeof req.body.name !== "string" || !req.body.name.trim()) throw new AppError(400, "Trace name is required");
   const t = await NvTrace.create({ ...req.body, trace_id: req.body.trace_id || `trace_${genCode("T").slice(2).toLowerCase()}`, status: req.body.status || (req.body.spans?.some((s) => s.status === "error") ? "error" : "ok") });
   created(res, t, "Trace ingested");
 });

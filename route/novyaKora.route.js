@@ -43,16 +43,16 @@ r.post("/actions/:id/decision", requirePermission("approvals.approve"), k.decide
 
 r.get("/brain", k.brainOverview);
 r.get("/brain/knowledge", k.listKnowledge);
-r.post("/brain/knowledge", requirePermission("kora.write"), k.addKnowledge);
+r.post("/brain/knowledge", requirePermission("kora.brain.write"), k.addKnowledge);
 r.get("/brain/knowledge/:id", k.getKnowledge);
-r.patch("/brain/knowledge/:id", requirePermission("kora.write"), k.updateKnowledge);
-r.delete("/brain/knowledge/:id", requirePermission("kora.write"), k.deleteKnowledge);
+r.patch("/brain/knowledge/:id", requirePermission("kora.brain.write"), k.updateKnowledge);
+r.delete("/brain/knowledge/:id", requirePermission("kora.brain.write"), k.deleteKnowledge);
 r.get("/brain/sources", k.listKnowledgeSources);
-r.post("/brain/sources/manual",requirePermission("kora.write"),k.addManualSource);
-r.post("/brain/sources/url", requirePermission("kora.write"), k.addUrlSource);
-r.post("/brain/import", requirePermission("kora.write"), upload.single("file"), k.importKnowledge);
-r.post("/brain/suggest", k.generateSuggestions);
-r.post("/brain/suggestions/review", k.reviewSuggestions);
+r.post("/brain/sources/manual",requirePermission("kora.brain.write"),k.addManualSource);
+r.post("/brain/sources/url", requirePermission("kora.brain.write"), k.addUrlSource);
+r.post("/brain/import", requirePermission("kora.brain.write"), upload.single("file"), k.importKnowledge);
+r.post("/brain/suggest", requirePermission("kora.brain.write"), k.generateSuggestions);
+r.post("/brain/suggestions/review", requirePermission("kora.brain.write"), k.reviewSuggestions);
 
 r.get("/history", k.koraHistory);
 export default r;
