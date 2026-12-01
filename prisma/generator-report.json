@@ -1,0 +1,26 @@
+{
+  "models": 202,
+  "renamedFields": [],
+  "unknownRefs": [],
+  "skippedIndexes": [
+    "Activity {\"entity.entityType\":1,\"entity.entityId\":1,\"timestamp\":-1} {}",
+    "Mail {\"emailDelivery.status\":1} {}",
+    "NvArticle {\"title\":\"text\",\"body\":\"text\",\"tags\":\"text\"} {}",
+    "NvKnowledge {\"title\":\"text\",\"content\":\"text\",\"tags\":\"text\"} {}",
+    "NvOrganization {\"name\":\"text\",\"legalName\":\"text\"} {}",
+    "NvTeamMember {\"name\":\"text\",\"email\":\"text\",\"title\":\"text\"} {}"
+  ],
+  "partialIndexes": [
+    "Appointment {\"employee\":1,\"appointmentDate\":1,\"startTime\":1}",
+    "CustomerTimeCorrection {\"org_id\":1,\"decisionActor\":1,\"decisionOperationId\":1}",
+    "Mail {\"org_id\":1,\"operationId\":1}",
+    "Message {\"chatId\":1,\"operationId\":1}",
+    "NvAutomationRun {\"automation_id\":1,\"event_id\":1,\"definitionVersion\":1}",
+    "NvBusinessPayment {\"org_id\":1,\"operationId\":1}",
+    "NvDeskShift {\"org_id\":1,\"deviceId\":1}",
+    "NvDeskShift {\"org_id\":1,\"operator_id\":1}",
+    "NvProduct {\"org_id\":1,\"sku\":1}"
+  ],
+  "functionDefaults": [],
+  "unknownTypes": []
+}

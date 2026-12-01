@@ -13,3 +13,7 @@ temp_interactive_push.bat
 
 # Runtime logs
 *.log
+
+# Prisma generated client (rebuilt by postinstall)
+generated/
+!.env.example
