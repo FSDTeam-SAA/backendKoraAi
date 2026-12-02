@@ -6,7 +6,7 @@ import {planCatalog} from '../utils/novyaPlanCatalog.js';
 import mongoose from "mongoose";
 import httpStatus from "http-status";
 // এখানে Named Import ব্যবহার করা হয়েছে
-import  SubscriptionPlan from "../model/subscriptionPlan.model.js";
+import  SubscriptionPlan, { formatUsageDisplay } from "../model/subscriptionPlan.model.js";
 import Subscription from "../model/subscription.model.js";
 import Employee from "../model/employee.model.js";
 import Customer from "../model/customer.model.js";
