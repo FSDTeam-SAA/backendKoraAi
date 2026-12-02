@@ -172,13 +172,15 @@ export const nativeData = (meta, update) => {
       if (path.includes(".") || path.includes("$")) return null;
       const f = meta.fields[path];
       if (!f) continue;
-      if (data[path] !== undefined) return null;
-      if (op === "$set") { if (f.k !== "scalar" && f.k !== "list" && f.k !== "json") return null; data[path] = castField(f, v, path); }
-      else if (op === "$unset") { if (f.k !== "scalar") return null; data[path] = null; }
-      else if (op === "$inc") { if (f.k !== "scalar" || f.t !== "Float") return null; data[path] = { increment: castScalar("Float", v, path) }; }
-      else if (op === "$mul") { if (f.k !== "scalar" || f.t !== "Float") return null; data[path] = { multiply: castScalar("Float", v, path) }; }
-      else if (op === "$currentDate") { if (f.k !== "scalar") return null; data[path] = new Date(); }
-      else if (op === "$push") { if (f.k !== "list" || (isPlainObject(v) && Object.keys(v).some((k) => k !== "$each"))) return null; data[path] = { push: castField(f, isPlainObject(v) ? v.$each : [v], path) }; }
+      const col = f.col ?? path;
+      if (data[col] !== undefined) return null;
+      const numeric = f.k === "scalar" && (f.t === "Float" || f.t === "Int");
+      if (op === "$set") { if (f.k !== "scalar" && f.k !== "list" && f.k !== "json") return null; data[col] = castField(f, v, path); }
+      else if (op === "$unset") { if (f.k !== "scalar" || f.col) return null; data[col] = null; }
+      else if (op === "$inc") { if (!numeric) return null; data[col] = { increment: castScalar(f.t, v, path) }; }
+      else if (op === "$mul") { if (!numeric) return null; data[col] = { multiply: castScalar(f.t, v, path) }; }
+      else if (op === "$currentDate") { if (f.k !== "scalar") return null; data[col] = new Date(); }
+      else if (op === "$push") { if (f.k !== "list" || (isPlainObject(v) && Object.keys(v).some((k) => k !== "$each"))) return null; data[col] = { push: castField(f, isPlainObject(v) ? v.$each : [v], path) }; }
       else return null;
     }
   }

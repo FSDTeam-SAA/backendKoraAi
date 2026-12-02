@@ -42,6 +42,12 @@ export const castScalar = (t, v, path = "") => {
       if (!isValidId(s)) throw new CastError("ObjectId", v, path);
       return s.toLowerCase();
     }
+    case "Int": {
+      if (v === "") return null;
+      const n = Number(v);
+      if (typeof v === "object" || !Number.isFinite(n)) throw new CastError("Number", v, path);
+      return Math.trunc(n);
+    }
     case "BigInt": try { return BigInt(v); } catch { throw new CastError("BigInt", v, path); }
     case "Decimal": return String(v);
     case "Bytes": return Buffer.isBuffer(v) ? v : Buffer.from(v);
@@ -125,7 +131,7 @@ export const castDoc = (meta, input = {}, { isNew = false } = {}) => {
   const out = {};
   if (input._id !== undefined && input._id !== null) out._id = castScalar("OID", input._id, "_id");
   for (const [k, v] of Object.entries(input)) {
-    if (k === "_id" || k === "id" || k === "__v") continue;
+    if (k === "_id" || k === "id") continue;
     if (k.includes(".")) { // dotted keys on a create/set: merge into the parent Json field
       const [top, ...rest] = k.split(".");
       const f = meta.fields[top];

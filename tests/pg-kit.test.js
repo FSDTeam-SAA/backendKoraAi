@@ -166,8 +166,16 @@ test("insertMany, deleteMany, findOneAndDelete, hooks and methods", async () => 
   assert.equal(m.label(), `owner@${org._id}`);
 });
 
-test("unsupported Mongo features fail loudly", async () => {
-  assert.throws(() => User.aggregate([]), UnsupportedQueryError);
-  await assert.rejects(User.find({ name: /^(a|b)+$/ }), UnsupportedQueryError);
+test("aggregate, regex alternation and in-memory fallback ($expr, complex regex)", async () => {
+  await mkUser({ name: "abba", tokenVersion: 5 });
+  await mkUser({ name: "tell", tokenVersion: 1 });
+  await mkUser({ name: "zed", tokenVersion: 1 });
+  assert.deepEqual(await User.aggregate([{ $match: { name: "none" } }, { $count: "n" }]), []);
+  const grouped = await User.aggregate([{ $match: { role: "business_owner" } }, { $group: { _id: "$tokenVersion", n: { $sum: 1 } } }, { $sort: { _id: 1 } }]);
+  assert.deepEqual(grouped, [{ _id: 1, n: 2 }, { _id: 5, n: 1 }]);
+  assert.deepEqual((await User.find({ name: /^(a|b)+$/ }).lean()).map((u) => u.name), ["abba"]); // evaluated in memory
+  assert.deepEqual((await User.find({ name: /tell|zed/ }).sort({ name: 1 }).lean()).map((u) => u.name), ["tell", "zed"]); // SQL OR
+  assert.equal(await User.countDocuments({ $expr: { $gt: ["$tokenVersion", 2] } }), 1);
+  await assert.rejects(User.find({ $where: "this.a" }), UnsupportedQueryError);
   assert.ok(isValidId(newId()));
 });

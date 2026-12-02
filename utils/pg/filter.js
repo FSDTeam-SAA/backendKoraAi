@@ -37,6 +37,19 @@ const regexFilter = (re, options, path) => {
   return f;
 };
 
+/** Regex on a column -> where; supports literal alternation /a|b|c/ as OR. */
+const regexWhere = (top, re, options, path) => {
+  const single = regexToString(re, options);
+  if (single) return { [top]: single };
+  const source = re instanceof RegExp ? re.source : String(re);
+  const flags = re instanceof RegExp ? re.flags : options ?? "";
+  if (!/[()\[\]]/.test(source) && source.includes("|")) {
+    const parts = source.split("|").map((p) => regexToString(new RegExp(p, flags)));
+    if (parts.every(Boolean)) return { OR: parts.map((p) => ({ [top]: p })) };
+  }
+  throw new UnsupportedQueryError(`regex /${source}/ on "${path}" is not a plain literal; rewrite with contains/startsWith`);
+};
+
 const castFor = (leaf, v, path) => {
   if (!leaf) return v;
   if (leaf.k === "list") return castScalar(leaf.t, v, path);
@@ -47,8 +60,9 @@ const castFor = (leaf, v, path) => {
 // ---- scalar column ----
 const scalarCond = (top, leaf, cond, path) => {
   const c = (v) => castFor(leaf, v, path);
-  const nullable = top !== "id";
-  if (cond instanceof RegExp) return { [top]: regexFilter(cond, "", path) };
+  // NOT NULL columns cannot be compared with null in Prisma (and can never be null anyway)
+  const nullable = top !== "id" && top !== "createdAt" && top !== "updatedAt" && !leaf?.req && !leaf?.col;
+  if (cond instanceof RegExp) return regexWhere(top, cond, "", path);
   if (!isOps(cond)) return cond === null ? (nullable ? { [top]: null } : NOTHING) : { [top]: c(cond) };
   const AND = [];
   for (const [op, v] of Object.entries(cond)) {
@@ -57,7 +71,7 @@ const scalarCond = (top, leaf, cond, path) => {
       case "$ne": AND.push(v === null ? { [top]: { not: null } } : nullable ? { OR: [{ [top]: { not: c(v) } }, { [top]: null }] } : { [top]: { not: c(v) } }); break;
       case "$in": {
         const vals = v.filter((x) => x !== null && !(x instanceof RegExp)).map(c);
-        const res = v.filter((x) => x instanceof RegExp).map((r) => ({ [top]: regexFilter(r, "", path) }));
+        const res = v.filter((x) => x instanceof RegExp).map((r) => regexWhere(top, r, "", path));
         const ors = [...(vals.length ? [{ [top]: { in: vals } }] : []), ...res, ...(v.includes(null) && nullable ? [{ [top]: null }] : [])];
         AND.push(ors.length === 1 ? ors[0] : ors.length ? { OR: ors } : NOTHING);
         break;
@@ -73,10 +87,10 @@ const scalarCond = (top, leaf, cond, path) => {
       case "$lt": AND.push({ [top]: { lt: c(v) } }); break;
       case "$lte": AND.push({ [top]: { lte: c(v) } }); break;
       case "$exists": AND.push(v ? { [top]: { not: null } } : nullable ? { [top]: null } : NOTHING); break;
-      case "$regex": AND.push({ [top]: regexFilter(v, cond.$options ?? "", path) }); break;
+      case "$regex": AND.push(regexWhere(top, v, cond.$options ?? "", path)); break;
       case "$options": break;
       case "$not": {
-        const inner = v instanceof RegExp ? { [top]: regexFilter(v, "", path) } : scalarCond(top, leaf, v, path);
+        const inner = v instanceof RegExp ? regexWhere(top, v, "", path) : scalarCond(top, leaf, v, path);
         AND.push({ OR: [{ NOT: inner }, ...(nullable ? [{ [top]: null }] : [])] });
         break;
       }
@@ -136,7 +150,7 @@ const jsonCond = (r, cond, path) => {
     if (!isOps(cond)) return { [top]: { equals: cond } };
     throw new UnsupportedQueryError(`operators ${Object.keys(cond)} on Json field "${path}"`);
   }
-  if (f.k === "docArray" || (f.k === "json" && !leaf)) {
+  const arrayBranch = () => {
     // element match inside an array of objects: {"items.status": "x"} -> array_contains [{status:"x"}]
     const contains = (v) => ({ [top]: { array_contains: [nestObj(segs, jsonValue(leaf, v, path))] } });
     if (cond instanceof RegExp) throw new UnsupportedQueryError(`regex inside array field "${path}"`);
@@ -151,7 +165,17 @@ const jsonCond = (r, cond, path) => {
       else throw new UnsupportedQueryError(`operator ${op} inside array field "${path}"`);
     }
     return AND.length === 1 ? AND[0] : { AND };
+  };
+  if (f.k === "docArray") return arrayBranch();
+  if (f.k === "json") { // Mixed: the stored value may be an object or an array of objects
+    const objectWhere = objectBranch();
+    let arrayWhere = null;
+    try { arrayWhere = arrayBranch(); } catch (e) { if (!(e instanceof UnsupportedQueryError)) throw e; }
+    return arrayWhere && Object.keys(arrayWhere).length ? { OR: [objectWhere, arrayWhere] } : objectWhere;
   }
+  return objectBranch();
+
+  function objectBranch() {
   // object path: {"verificationInfo.verified": true}
   const at = (filter) => ({ [top]: { path: segs, ...filter } });
   if (cond instanceof RegExp) {
@@ -180,6 +204,7 @@ const jsonCond = (r, cond, path) => {
     }
   }
   return AND.length === 1 ? AND[0] : { AND };
+  }
 };
 
 const textCond = (meta, search) => {
@@ -221,7 +246,7 @@ export const toWhere = (meta, filter) => {
 };
 
 // ---- sort ----
-const NON_NULL = (meta, f) => f === "id" || f === "createdAt" || f === "updatedAt" || meta.fields[f]?.req || meta.fields[f]?.k === "list";
+const NON_NULL = (meta, f, fm) => f === "id" || f === "createdAt" || f === "updatedAt" || !!fm?.col || fm?.req || fm?.k === "list";
 export const toOrderBy = (meta, sort) => {
   if (!sort) return undefined;
   let entries;
@@ -236,7 +261,7 @@ export const toOrderBy = (meta, sort) => {
     if (!r.f) continue; // Mongo ignores sorting by a missing field
     if (r.rest.length || !["scalar"].includes(r.f.k) && r.top !== "id") throw new UnsupportedQueryError(`sort by "${k}" (Json/array) — sort in JS or add a column`);
     // Mongo: nulls sort first ascending, last descending (Postgres default is the opposite)
-    out.push(NON_NULL(meta, r.top) ? { [r.top]: d } : { [r.top]: { sort: d, nulls: d === "asc" ? "first" : "last" } });
+    out.push(NON_NULL(meta, r.top, r.f) ? { [r.top]: d } : { [r.top]: { sort: d, nulls: d === "asc" ? "first" : "last" } });
   }
   return out.length ? out : undefined;
 };
@@ -269,14 +294,17 @@ export const projectionArgs = (meta, p) => {
   const exposeId = !proj.exc.has("_id");
   if (proj.inc.size && [...proj.inc].some((k) => k !== "_id")) {
     const select = { id: true };
-    for (const k of proj.inc) { const top = k === "_id" ? "id" : k.split(".")[0]; if (top === "id" || meta.fields[top]) select[top] = true; }
-    for (const k of proj.plus) if (meta.fields[k]) select[k] = true;
-    return { args: { select }, exposeId, strip: [] };
+    for (const k of proj.inc) { const top = k === "_id" ? "id" : k.split(".")[0]; if (top === "id") select.id = true; else if (meta.fields[top]) select[meta.fields[top].col ?? top] = true; }
+    for (const k of proj.plus) if (meta.fields[k]) select[meta.fields[k].col ?? k] = true;
+    // dotted inclusions ("employment.location") select the Json column, then keep only those sub-paths
+    const pick = {};
+    for (const k of proj.inc) { const [top, ...rest] = k.split("."); if (rest.length && !proj.inc.has(top) && meta.fields[top]) (pick[top] ??= []).push(rest.join(".")); }
+    return { args: { select }, exposeId, strip: [], pick };
   }
   const omit = {};
   for (const k of hidden) if (!proj.plus.has(k)) omit[k] = true;
   const strip = [];
-  for (const k of proj.exc) { if (k === "_id") continue; if (k.includes(".")) strip.push(k); else if (meta.fields[k]) omit[k] = true; }
+  for (const k of proj.exc) { if (k === "_id") continue; if (k.includes(".")) strip.push(k); else if (meta.fields[k]) omit[meta.fields[k].col ?? k] = true; }
   return { args: Object.keys(omit).length ? { omit } : {}, exposeId, strip };
 };
 
@@ -318,6 +346,10 @@ const opMatch = (v, op, x, options) => {
     case "$elemMatch": return Array.isArray(v) && v.some((e) => matches(e, x));
     case "$size": return Array.isArray(v) && v.length === x;
     case "$all": return Array.isArray(v) && x.every((y) => v.some((e) => eqVal(e, y)));
+    case "$type": {
+      const t = v === null || v === undefined ? "null" : Array.isArray(v) ? "array" : v instanceof Date ? "date" : typeof v === "number" ? "number" : typeof v === "boolean" ? "bool" : typeof v === "string" ? "string" : "object";
+      return [].concat(x).some((want) => want === t || (want === 2 && t === "string") || (want === 9 && t === "date") || (["double", "int", "long", "decimal", 1, 16, 18].includes(want) && t === "number") || (want === "objectId" && t === "string" && /^[0-9a-f]{24}$/i.test(v)));
+    }
     default: throw new UnsupportedQueryError(`in-memory operator ${op}`);
   }
 };

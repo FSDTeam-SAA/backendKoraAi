@@ -10,8 +10,9 @@ import { castDoc, castField, getIn, isPlainObject, reviveDates, setIn, validateD
 import { translateError, UnsupportedQueryError } from "./errors.js";
 import { matches, mergeProjection, parseProjection, projectionArgs, toOrderBy, toWhere } from "./filter.js";
 import { isValidId, newId, sameId, toId } from "./ids.js";
-import { getMeta, hasMeta, resolvePath } from "./meta.js";
+import { getMeta, hasMeta, modelNameForTable, resolvePath } from "./meta.js";
 import { applyUpdate, nativeData, normalizeUpdate } from "./update.js";
+import { Aggregate, evalExpr, runPipeline } from "./aggregate.js";
 
 const registry = new Map();
 const STATE = new WeakMap();
@@ -23,16 +24,27 @@ const fieldKey = (k) => (k === "_id" ? "id" : k);
 const plain = (v) => {
   if (Array.isArray(v)) return v.map(plain);
   if (v instanceof Date || Buffer.isBuffer(v) || v === null || typeof v !== "object") return v;
+  if (v._bsontype) return toId(v); // Mongo ObjectId -> hex string
   const o = {};
   for (const k of Object.keys(v)) o[k] = plain(v[k]);
   return o;
 };
 
-const rowToDoc = (meta, row, exposeId = true, strip = []) => {
+const pickPaths = (v, subs) => {
+  if (Array.isArray(v)) return v.map((e) => pickPaths(e, subs));
+  if (!v || typeof v !== "object") return v;
+  const out = {};
+  for (const sp of subs) { const x = getIn(v, sp); if (x !== undefined) setIn(out, sp, x); }
+  return out;
+};
+
+const rowToDoc = (meta, row, exposeId = true, strip = [], pick = {}) => {
   if (!row) return row;
-  const { id, ...rest } = row;
+  const { id, vkey, ...rest } = row;
+  if (vkey !== undefined) rest.__v = vkey;
   const doc = exposeId && id !== undefined ? { _id: id, ...rest } : rest;
   reviveDates(meta, doc);
+  for (const [top, subs] of Object.entries(pick ?? {})) if (doc[top] !== undefined) doc[top] = pickPaths(doc[top], subs);
   for (const p of strip) {
     const segs = p.split(".");
     const parent = getIn(doc, segs.slice(0, -1).join("."));
@@ -50,7 +62,7 @@ const toData = (meta, doc, keys) => {
     if (!f) continue;
     const v = doc[k];
     if (v === undefined) continue;
-    data[k] = isJsonField(f) && v === null ? Prisma.DbNull : isJsonField(f) ? plain(v) : v;
+    data[f.col ?? k] = isJsonField(f) && v === null ? Prisma.DbNull : isJsonField(f) ? plain(v) : v;
   }
   return data;
 };
@@ -67,11 +79,23 @@ const projectDoc = (meta, doc, proj) => {
   const hidden = Object.entries(meta.fields).filter(([, f]) => f.hidden).map(([k]) => k);
   if (p.inc.size && [...p.inc].some((k) => k !== "_id")) {
     const out = p.exc.has("_id") ? {} : { _id: doc._id };
-    for (const k of [...p.inc, ...p.plus]) { const top = k.split(".")[0]; if (doc[top] !== undefined) out[top] = doc[top]; }
+    const pick = {};
+    for (const k of [...p.inc, ...p.plus]) {
+      const [top, ...rest] = k.split(".");
+      if (doc[top] === undefined) continue;
+      if (rest.length && !p.inc.has(top)) (pick[top] ??= []).push(rest.join("."));
+      else out[top] = doc[top];
+    }
+    for (const [top, subs] of Object.entries(pick)) if (out[top] === undefined) out[top] = pickPaths(doc[top], subs);
     return out;
   }
   for (const k of hidden) if (!p.plus.has(k)) delete doc[k];
-  for (const k of p.exc) { if (k === "_id") delete doc._id; else if (!k.includes(".")) delete doc[k]; }
+  for (const k of p.exc) {
+    if (k === "_id") { delete doc._id; continue; }
+    const segs = k.split(".");
+    const parent = segs.length > 1 ? getIn(doc, segs.slice(0, -1).join(".")) : doc;
+    if (parent && typeof parent === "object") delete parent[segs.at(-1)];
+  }
   return doc;
 };
 
@@ -142,6 +166,23 @@ const populateDocs = async (Model, docs, specs, lean) => {
 };
 
 // ---------------- documents ----------------
+// Mongoose sub-document helpers on array elements (non-enumerable: invisible to JSON).
+const decorateSubdoc = (el, arr) => {
+  if (!el || typeof el !== "object" || Object.hasOwn(el, "toObject")) return el;
+  const defs = {
+    toObject: () => plain(el), toJSON: () => plain(el),
+    id: { get: () => (el._id === undefined ? undefined : String(el._id)) },
+    equals: (o) => sameId(el._id, o?._id ?? o),
+    get: (path) => getIn(el, path),
+    set: (path, v) => { if (isPlainObject(path)) Object.assign(el, path); else setIn(el, path, v); return el; },
+    remove: () => { const i = arr.indexOf(el); if (i >= 0) arr.splice(i, 1); return el; },
+    deleteOne: () => { const i = arr.indexOf(el); if (i >= 0) arr.splice(i, 1); return el; },
+    parentArray: () => arr,
+  };
+  for (const [k, d] of Object.entries(defs)) Object.defineProperty(el, k, typeof d === "function" ? { value: d, enumerable: false, configurable: true, writable: true } : { ...d, enumerable: false, configurable: true });
+  return el;
+};
+
 const decorateArrays = (Model, doc) => {
   for (const [k, f] of Object.entries(Model.meta.fields)) {
     const arr = doc[k];
@@ -153,7 +194,12 @@ const decorateArrays = (Model, doc) => {
       remove: { value: (...xs) => arr.pull(...xs) },
       toObject: { value: () => plain(arr) },
     };
-    if (f.k === "docArray") defs.push = { value: (...items) => Array.prototype.push.apply(arr, castField(f, items, k)) };
+    if (f.k === "docArray") {
+      arr.forEach((el) => decorateSubdoc(el, arr));
+      defs.push = { value: (...items) => Array.prototype.push.apply(arr, castField(f, items, k).map((el) => decorateSubdoc(el, arr))) };
+      defs.unshift = { value: (...items) => Array.prototype.unshift.apply(arr, castField(f, items, k).map((el) => decorateSubdoc(el, arr))) };
+      defs.create = { value: (item) => decorateSubdoc(castField(f, [item], k)[0], arr) };
+    }
     for (const [name, d] of Object.entries(defs)) Object.defineProperty(arr, name, { ...d, enumerable: false, configurable: true, writable: true });
   }
 };
@@ -161,9 +207,19 @@ const decorateArrays = (Model, doc) => {
 const makeDoc = (Model, data, { isNew = false } = {}) => {
   const doc = Object.create(Model.prototype);
   Object.assign(doc, data);
-  STATE.set(doc, { isNew, orig: isNew ? null : normalizedFields(Model.meta, doc) });
+  STATE.set(doc, { isNew, orig: isNew ? null : normalizedFields(Model.meta, doc), version: doc.__v });
   decorateArrays(Model, doc);
   return doc;
+};
+
+// Schema toJSON/toObject transform support (docs are created with Object.create, so no #private members here).
+const transformed = (doc, kind, options) => {
+  const ret = plain(doc);
+  const opt = doc.constructor.$schemaOptions?.[kind];
+  const transform = options?.transform ?? opt?.transform;
+  if (typeof transform !== "function") return ret;
+  const r = transform(doc, ret, { ...(opt ?? {}), ...(options ?? {}) });
+  return r === undefined ? ret : r;
 };
 
 class DocBase {
@@ -191,10 +247,11 @@ class DocBase {
   }
   isDirectModified(path) { return this.isModified(path); }
   markModified() {}
+  increment() { const s = STATE.get(this); if (s) s.increment = true; return this; }
   isSelected() { return true; }
   equals(other) { return sameId(this._id, other?._id ?? other); }
-  toObject() { return plain(this); }
-  toJSON() { return plain(this); }
+  toObject(options) { return transformed(this, "toObject", options); }
+  toJSON(options) { return transformed(this, "toJSON", options); }
   validateSync() { try { validateDoc(this.constructor.modelName, this.constructor.meta, castDoc(this.constructor.meta, plain(this), { isNew: false }), this.isNew ? undefined : new Set(Object.keys(this))); return undefined; } catch (e) { return e; } }
   async validate() { const e = this.validateSync(); if (e) throw e; }
   async populate(spec, select) { await populateDocs(this.constructor, [this], normalizePopulate(spec, select), false); return this; }
@@ -203,9 +260,9 @@ class DocBase {
   async updateOne(update, options) { return this.constructor.updateOne({ _id: this._id }, update, options); }
   async deleteOne() {
     const M = this.constructor;
-    await runHooks(M, "pre", "deleteOne", this);
+    await runHooks(M, "pre", "doc:deleteOne", this);
     await M.$call(() => db()[M.meta.delegate].delete({ where: { id: this._id } }));
-    await runHooks(M, "post", "deleteOne", this);
+    await runHooks(M, "post", "doc:deleteOne", this);
     return this;
   }
   async remove() { return this.deleteOne(); }
@@ -228,13 +285,24 @@ class DocBase {
     } else {
       const now = normalizedFields(meta, this);
       const changed = Object.keys(now).filter((k) => now[k] !== s.orig[k]);
-      if (changed.length) {
+      // Mongoose versioning: bump __v when array fields change
+      if (changed.some((k) => ["list", "docArray"].includes(meta.fields[k]?.k)) && !changed.includes("__v")) { this.__v = (Number(this.__v) || 0) + 1; data.__v = this.__v; changed.push("__v"); }
+      if (s.increment) {
+        // doc.increment(): optimistic concurrency — only save if nobody bumped __v meanwhile
+        const expected = Number(s.version) || 0;
+        const r = await M.$call(() => db()[meta.delegate].updateMany({ where: { id: this._id, vkey: expected }, data: { ...toData(meta, data, changed.filter((k) => k !== "__v")), vkey: expected + 1 } }), data);
+        if (!r.count) throw Object.assign(new Error(`No matching document found for id "${this._id}" version ${expected}`), { name: "VersionError", version: expected });
+        this.__v = expected + 1;
+        s.increment = false;
+        if (meta.timestamps) this.updatedAt = new Date();
+      } else if (changed.length) {
         const row = await M.$call(() => db()[meta.delegate].update({ where: { id: this._id }, data: toData(meta, data, changed), select: { id: true, ...(meta.timestamps ? { updatedAt: true } : {}) } }), data);
         if (row.updatedAt) this.updatedAt = row.updatedAt;
       }
     }
     decorateArrays(M, this);
     s.orig = normalizedFields(meta, this);
+    s.version = this.__v;
     await runHooks(M, "post", "save", this);
     return this;
   }
@@ -276,13 +344,23 @@ class Query {
   allowDiskUse() { return this; } batchSize() { return this; } readConcern() { return this; } writeConcern() { return this; } setQuery(q) { this._filter = q; return this; }
   orFail(err) { this._orFail = err ?? true; return this; }
   countDocuments(f) { this.op = "countDocuments"; if (f) Object.assign(this._filter, f); return this; }
+  distinct(field, f) { this.op = "distinct"; this._field = field; if (f) Object.assign(this._filter, f); return this; }
   getFilter() { return this._filter; } getQuery() { return this._filter; } getUpdate() { return this._update; } getOptions() { return this._opts; }
   then(a, b) { return this.exec().then(a, b); }
   catch(b) { return this.exec().catch(b); }
   finally(f) { return this.exec().finally(f); }
   get [Symbol.toStringTag]() { return "Query"; }
+  // query-middleware helpers (this = Query inside schema.pre('updateOne', ...))
+  setUpdate(u) { this._update = u; return this; }
+  set(path, value) { if (isPlainObject(path)) { for (const [k, v] of Object.entries(path)) this.set(k, v); return this; } this._update ??= {}; (this._update.$set ??= {})[path] = value; return this; }
+  get(path) { return this._update?.$set?.[path] ?? this._update?.[path]; }
+  get model() { return this._model; }
+  set model(m) { this._model = m; }
   async exec() {
+    const hookName = this.op === "findOne" && this._none ? "findOne" : this.op;
+    await runHooks(this.model, "pre", hookName, this);
     const res = await this.#run();
+    for (const fn of this.model.$hooks[`post:${hookName}`] ?? []) await fn.call(this, res);
     if (this._orFail && (res === null || res === undefined || (this.op.startsWith("update") && res.matchedCount === 0) || (this.op.startsWith("delete") && res.deletedCount === 0))) {
       if (typeof this._orFail === "function") throw this._orFail();
       if (this._orFail instanceof Error) throw this._orFail;
@@ -293,10 +371,25 @@ class Query {
 
   get #meta() { return this.model.meta; }
   get #delegate() { return db()[this.model.meta.delegate]; }
-  #where() { return toWhere(this.#meta, this._filter); }
+  /**
+   * Prisma where for this query. Parts SQL cannot express ($expr, complex regex, $size n, ...) are
+   * evaluated in memory on the rows matched by the translatable part, then pinned by id.
+   */
+  async #where() {
+    const meta = this.#meta;
+    try { return toWhere(meta, this._filter); } catch (e) { if (!(e instanceof UnsupportedQueryError)) throw e; }
+    const sqlPart = {}, residual = {};
+    for (const [k, v] of Object.entries(this._filter)) {
+      try { toWhere(meta, { [k]: v }); sqlPart[k] = v; } catch (e) { if (!(e instanceof UnsupportedQueryError)) throw e; residual[k] = v; }
+    }
+    const base = toWhere(meta, sqlPart);
+    const rows = await this.model.$call(() => this.#delegate.findMany({ where: base }));
+    const ids = rows.map((r) => rowToDoc(meta, r)).filter((d) => Object.entries(residual).every(([k, v]) => (k === "$expr" ? ![false, null, undefined, 0].includes(evalExpr(v, d)) : matches(d, { [k]: v })))).map((d) => d._id);
+    return { AND: [base, { id: { in: ids } }] };
+  }
   #wrap(docs) { return this._lean ? docs : docs.map((d) => makeDoc(this.model, d)); }
-  async #finish(rows, exposeId, strip) {
-    const docs = rows.map((r) => rowToDoc(this.#meta, r, exposeId, strip));
+  async #finish(rows, exposeId, strip, pick) {
+    const docs = rows.map((r) => rowToDoc(this.#meta, r, exposeId, strip, pick));
     if (this._pop.length) await populateDocs(this.model, docs, this._pop, this._lean);
     return this.#wrap(docs);
   }
@@ -307,27 +400,29 @@ class Query {
     const M = this.model, meta = this.#meta;
     switch (this.op) {
       case "find": case "findOne": {
-        const where = this.#where();
-        const { args, exposeId, strip } = projectionArgs(meta, this._proj);
+        const where = (await this.#where());
+        const { args, exposeId, strip, pick } = projectionArgs(meta, this._proj);
         const base = { where, orderBy: toOrderBy(meta, this._opts.sort), ...args };
         if (this.op === "findOne") {
           const row = await M.$call(() => this.#delegate.findFirst({ ...base, ...(this._opts.skip ? { skip: this._opts.skip } : {}) }));
-          return row ? (await this.#finish([row], exposeId, strip))[0] : null;
+          return row ? (await this.#finish([row], exposeId, strip, pick))[0] : null;
         }
         const take = this._opts.limit ? Math.abs(this._opts.limit) : undefined;
         const rows = await M.$call(() => this.#delegate.findMany({ ...base, ...(this._opts.skip ? { skip: this._opts.skip } : {}), ...(take ? { take } : {}) }));
-        return this.#finish(rows, exposeId, strip);
+        return this.#finish(rows, exposeId, strip, pick);
       }
-      case "countDocuments": return M.$call(() => this.#delegate.count({ where: this.#where() }));
+      case "countDocuments": { const where = await this.#where(); return M.$call(() => this.#delegate.count({ where })); }
       case "estimatedDocumentCount": return M.$call(() => this.#delegate.count());
       case "exists": {
-        const row = await M.$call(() => this.#delegate.findFirst({ where: this.#where(), select: { id: true } }));
+        const where = await this.#where();
+        const row = await M.$call(() => this.#delegate.findFirst({ where, select: { id: true } }));
         return row ? { _id: row.id } : null;
       }
       case "distinct": {
         const r = resolvePath(meta, this._field);
         if (!r.f) return [];
-        const rows = await M.$call(() => this.#delegate.findMany({ where: this.#where(), select: { [r.top]: true } }));
+        const where = await this.#where();
+        const rows = await M.$call(() => this.#delegate.findMany({ where, select: { [r.top]: true } }));
         const seen = new Map();
         for (const row of rows) {
           const v = r.rest.length ? (Array.isArray(row[r.top]) ? row[r.top].map((e) => getIn(e, r.rest.join("."))) : getIn(row[r.top], r.rest.join("."))) : row[r.top];
@@ -382,7 +477,7 @@ class Query {
   async #update() {
     const M = this.model, meta = this.#meta;
     const upd = this.op === "replaceOne" ? { $set: this._update } : normalizeUpdate(this._update ?? {});
-    const where = this.#where();
+    const where = (await this.#where());
     const native = nativeData(meta, upd);
     const result = (matched, modified, upsertedId = null) => ({ acknowledged: true, matchedCount: matched, modifiedCount: modified, upsertedId, upsertedCount: upsertedId ? 1 : 0 });
 
@@ -433,7 +528,7 @@ class Query {
 
   async #delete() {
     const M = this.model, meta = this.#meta;
-    const where = this.#where();
+    const where = (await this.#where());
     if (this.op === "deleteMany") {
       const r = await M.$call(() => this.#delegate.deleteMany({ where }));
       return { acknowledged: true, deletedCount: r.count };
@@ -472,8 +567,23 @@ export function pgModel(name, opts = {}) {
     modelName: name,
     meta,
     $hooks: {},
-    collection: { name: meta.table, collectionName: meta.table },
   });
+  // Minimal native-driver style collection (raw docs, no hooks/validation), for code that bypasses Mongoose.
+  Model.collection = {
+    name: meta.table, collectionName: meta.table,
+    findOne: (filter = {}, opts = {}) => Model.findOne(filter, opts.projection).lean(),
+    find: (filter = {}, opts = {}) => { const q = Model.find(filter, opts.projection).lean(); if (opts.sort) q.sort(opts.sort); if (opts.limit) q.limit(opts.limit); return { toArray: () => q.exec(), sort(s) { q.sort(s); return this; }, limit(n) { q.limit(n); return this; }, project(p) { q.select(p); return this; } }; },
+    countDocuments: (filter = {}) => Model.countDocuments(filter).exec(),
+    insertOne: async (doc) => { const [d] = await Model.insertMany([doc], { lean: true }); return { acknowledged: true, insertedId: d._id }; },
+    insertMany: async (docs) => { const ds = await Model.insertMany(docs, { lean: true }); return { acknowledged: true, insertedCount: ds.length, insertedIds: Object.fromEntries(ds.map((d, i) => [i, d._id])) }; },
+    updateOne: (f, u, o) => Model.updateOne(f, u, o).exec(),
+    updateMany: (f, u, o) => Model.updateMany(f, u, o).exec(),
+    deleteOne: (f) => Model.deleteOne(f).exec(),
+    deleteMany: (f) => Model.deleteMany(f).exec(),
+    findOneAndUpdate: async (f, u, o = {}) => { const r = await Model.findOneAndUpdate(f, u, { ...o, new: o.returnDocument === "after" }).lean(); return o.includeResultMetadata ? { value: r } : r; },
+    aggregate: (p) => ({ toArray: () => Model.aggregate(p).exec() }),
+    createIndex: async () => "", dropIndex: async () => undefined, indexes: async () => [],
+  };
   Object.defineProperty(Model, "prisma", { get: () => db()[meta.delegate] });
 
   Model.$call = async (fn, data = {}) => { try { return await fn(); } catch (e) { throw translateError(e, { table: meta.table, data }); } };
@@ -535,7 +645,17 @@ export function pgModel(name, opts = {}) {
   });
   Model.populate = async (docs, spec) => populateDocs(Model, docs, spec, !((Array.isArray(docs) ? docs[0] : docs) instanceof DocBase));
   Model.hydrate = (obj) => makeDoc(Model, rowToDoc(meta, { ...obj, id: obj._id ?? obj.id }));
-  Model.aggregate = () => { throw new UnsupportedQueryError(`${name}.aggregate() is not available on Postgres; port it to Prisma groupBy / $queryRaw`); };
+  // Leading $match runs in SQL; remaining stages run in memory (see aggregate.js).
+  Model.aggregate = (pipeline = []) => new Aggregate((p) => runPipeline(p, {
+    toWhere: (filter) => toWhere(meta, filter),
+    fetch: async (where) => (await Model.$call(() => db()[meta.delegate].findMany(where ? { where } : {}))).map((r) => rowToDoc(meta, r)),
+    lookup: async (from, filter) => {
+      const target = modelNameForTable(from);
+      if (!target) throw new UnsupportedQueryError(`$lookup from unknown collection "${from}"`);
+      const T = getModel(target);
+      return (await T.$call(() => db()[T.meta.delegate].findMany({ where: toWhere(T.meta, filter) }))).map((r) => rowToDoc(T.meta, r));
+    },
+  }), pipeline);
   Model.watch = () => { throw new UnsupportedQueryError(`${name}.watch() (change streams)`); };
   Model.init = async () => Model;
   Model.syncIndexes = async () => [];
@@ -551,7 +671,7 @@ export function pgModel(name, opts = {}) {
 function extendModel(Model, { hooks = {}, methods = {}, statics = {} } = {}) {
   for (const [k, fn] of Object.entries(methods)) Object.defineProperty(Model.prototype, k, { value: fn, enumerable: false, configurable: true, writable: true });
   for (const [k, fn] of Object.entries(statics)) Model[k] = fn.bind(Model);
-  const map = { preSave: ["pre", "save"], postSave: ["post", "save"], preValidate: ["pre", "validate"], postValidate: ["post", "validate"], preDeleteOne: ["pre", "deleteOne"], postDeleteOne: ["post", "deleteOne"] };
+  const map = { preSave: ["pre", "save"], postSave: ["post", "save"], preValidate: ["pre", "validate"], postValidate: ["post", "validate"], preDeleteOne: ["pre", "doc:deleteOne"], postDeleteOne: ["post", "doc:deleteOne"] };
   for (const [k, fns] of Object.entries(hooks)) {
     const [phase, event] = map[k] ?? k.split(":");
     for (const fn of [].concat(fns)) (Model.$hooks[`${phase}:${event}`] ??= []).push(fn);

@@ -1,8 +1,10 @@
+// Must stay first: routes every Mongoose model to Postgres (Supabase) before any model file loads.
+import "./utils/pg/register.js";
 import "./utils/cron.js";
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
-import mongoose from "mongoose";
+import { getPrisma, disconnectPrisma } from "./config/prisma.js";
 import cookieParser from "cookie-parser";
 import { createServer } from "http";
 import { Server } from "socket.io";
@@ -104,9 +106,10 @@ const PORT = process.env.PORT || 5000;
 
 try{
   if(!process.env.JWT_ACCESS_SECRET||!process.env.JWT_REFRESH_SECRET)throw new Error('JWT signing keys are required');
-  await mongoose.connect(process.env.MONGO_DB_URL);
+  if(!process.env.DATABASE_URL)throw new Error('DATABASE_URL (Supabase Postgres) is required');
+  await getPrisma().$connect();
   // Local dashboard reviews may run the API without dispatching queued automations.
   const stopWorkers=process.env.NOVYA_WORKERS_ENABLED === '0' ? () => {} : startNovyaWorkers();
   server.listen(PORT,()=>console.log(`Server is running on port ${PORT}`));
-  for(const signal of['SIGINT','SIGTERM'])process.once(signal,()=>{stopWorkers();server.close(async()=>{await mongoose.disconnect();process.exit(0);});});
+  for(const signal of['SIGINT','SIGTERM'])process.once(signal,()=>{stopWorkers();server.close(async()=>{await disconnectPrisma();process.exit(0);});});
 }catch(error){console.error('Backend startup failed:',error.message);process.exit(1);}

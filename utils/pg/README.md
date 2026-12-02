@@ -2,6 +2,17 @@
 
 Lets controllers keep their Mongoose-style code while the data lives in Supabase Postgres.
 
+## How the app uses it (no model files were rewritten)
+- `server.js` imports `utils/pg/register.js` first. The bridge (`mongooseBridge.js`) turns every
+  `mongoose.model(name, schema)` into `pgModel(name)` and copies the schema's own hooks, methods,
+  statics and toJSON/toObject options (Mongoose's internal middleware is skipped).
+- Tests: `npm test` preloads `tests/helpers/pgSetup.js` (in-process PGlite per test file; `mongoose.connect` starts it).
+- Scripts: `node --import ./utils/pg/scriptRuntime.js scripts/<script>.js`.
+- `Model.aggregate()` runs the leading `$match` in SQL and the other stages in memory (`aggregate.js`).
+- Filters SQL cannot express (`$expr`, non-literal regex, `$size: n`, `$where` excepted) are evaluated in
+  memory on the rows matched by the rest of the filter.
+- Refs are plain indexed columns (no FKs, like Mongo); every table has `__v` (Prisma field `vkey`).
+
 ```js
 import { pgModel } from "../utils/pg/index.js";
 const User = pgModel("User", {

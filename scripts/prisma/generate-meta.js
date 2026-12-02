@@ -91,6 +91,7 @@ for (const name of mongoose.modelNames().sort()) {
     fields[p] = { k: t === "Json" ? "json" : "scalar", t, ...(st.options?.ref && typeof st.options.ref === "string" ? { ref: st.options.ref } : {}), ...base };
   }
   for (const [g, v] of Object.entries(groups)) if (!fields[g]) fields[g] = v;
+  fields.__v = { k: "scalar", t: "Int", col: "vkey", def: { v: 0 } }; // Mongoose version key
   const textFields = schema.indexes().flatMap(([keys]) => Object.entries(keys).filter(([, v]) => v === "text").map(([k]) => k));
   models[name] = {
     ...(textFields.length ? { textFields } : {}),
