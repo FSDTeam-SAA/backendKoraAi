@@ -6,8 +6,8 @@
   "type": "module",
   "scripts": {
     "test": "node --import ./tests/helpers/pgSetup.js --test tests/*.test.js",
-    "start": "node server.js",
-    "dev": "nodemon server.js",
+    "start": "node init && node server.js",
+    "dev": "node init && nodemon server.js",
     "seed:pricing": "node --import ./utils/pg/scriptRuntime.js scripts/seedPricingPlans.js",
     "postinstall": "prisma generate",
     "prisma:schema": "node scripts/prisma/generate-schema.js && node scripts/prisma/generate-meta.js && prisma format",

@@ -55,6 +55,8 @@ const allowedOrigins = [
   ...(process.env.FRONT_DESK_DASHBOARD_URL ? [process.env.FRONT_DESK_DASHBOARD_URL] : []),
   "http://localhost:3006", // hr-dashboard
   ...(process.env.HR_DASHBOARD_URL ? [process.env.HR_DASHBOARD_URL] : []),
+  // Comma-separated extra origins, e.g. the self-hosted dashboards.
+  ...(process.env.CORS_ORIGINS || "").split(",").map((o) => o.trim()).filter(Boolean),
 ];
 
 const io = new Server(server, {
