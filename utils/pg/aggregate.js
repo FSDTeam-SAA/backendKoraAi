@@ -264,6 +264,42 @@ const unwindStage = (docs, spec) => {
 };
 
 /**
+ * Top-level fields a pipeline reads from the source documents, or null when it needs whole documents.
+ * Only prunes when a shaping stage ($group, inclusion $project, $count, $sortByCount) fixes the output
+ * shape; fields referenced up to and including that stage are what must be loaded.
+ */
+export const referencedFields = (pipeline) => {
+  const SHAPING = new Set(["$group", "$count", "$sortByCount"]);
+  const isInclusionProject = (spec) => Object.entries(spec).some(([k, v]) => k !== "_id" && !(v === 0 || v === false));
+  const end = pipeline.findIndex((st) => { const [op] = Object.keys(st); return SHAPING.has(op) || (op === "$project" && isInclusionProject(st[op])); });
+  if (end === -1) return null;
+  const fields = new Set(["_id"]);
+  let whole = false;
+  const walk = (node, keysArePaths) => {
+    if (typeof node === "string") {
+      if (node.startsWith("$$")) { if (/^\$\$(ROOT|CURRENT)\b/.test(node)) whole = true; }
+      else if (node.startsWith("$")) fields.add(node.slice(1).split(".")[0]);
+      return;
+    }
+    if (Array.isArray(node)) { node.forEach((n) => walk(n, keysArePaths)); return; }
+    if (!node || typeof node !== "object" || node instanceof Date || node instanceof RegExp || node._bsontype) return;
+    for (const [k, v] of Object.entries(node)) {
+      if (keysArePaths && !k.startsWith("$")) fields.add(k.split(".")[0]);
+      walk(v, keysArePaths && (k === "$and" || k === "$or" || k === "$nor"));
+    }
+  };
+  for (const st of pipeline.slice(0, end + 1)) {
+    const [op] = Object.keys(st);
+    const spec = st[op];
+    if (op === "$facet" || op === "$replaceRoot" || op === "$replaceWith" || op === "$unionWith") return null;
+    if (op === "$lookup") { if (spec.localField) fields.add(spec.localField.split(".")[0]); walk(spec.let ?? {}, false); continue; }
+    if (op === "$unwind") { fields.add((typeof spec === "string" ? spec : spec.path).replace(/^\$/, "").split(".")[0]); continue; }
+    walk(spec, op === "$match" || op === "$sort" || op === "$project" || op === "$unset");
+  }
+  return whole ? null : fields;
+};
+
+/**
  * Run a pipeline.
  * @param {object} io { fetch(where|null) -> docs, toWhere(filter) -> where, lookup(from, filter) -> docs }
  */
@@ -275,7 +311,7 @@ export const runPipeline = async (pipeline, io, initialDocs) => {
     if (stages[0]?.$match && !JSON.stringify(stages[0].$match, (k, v) => (v instanceof RegExp ? v.source : v)).includes('"$expr"')) {
       try { where = io.toWhere(stages[0].$match); stages = stages.slice(1); } catch (e) { if (!(e instanceof UnsupportedQueryError)) throw e; }
     }
-    docs = await io.fetch(where);
+    docs = await io.fetch(where, referencedFields(pipeline));
   }
   for (const stage of stages) {
     const [op] = Object.keys(stage);

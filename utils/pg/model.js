@@ -648,7 +648,11 @@ export function pgModel(name, opts = {}) {
   // Leading $match runs in SQL; remaining stages run in memory (see aggregate.js).
   Model.aggregate = (pipeline = []) => new Aggregate((p) => runPipeline(p, {
     toWhere: (filter) => toWhere(meta, filter),
-    fetch: async (where) => (await Model.$call(() => db()[meta.delegate].findMany(where ? { where } : {}))).map((r) => rowToDoc(meta, r)),
+    fetch: async (where, fields) => {
+      // load only the columns the pipeline reads (null = whole documents)
+      const select = fields ? Object.fromEntries([["id", true], ...[...fields].filter((f) => meta.fields[f]).map((f) => [meta.fields[f].col ?? f, true])]) : undefined;
+      return (await Model.$call(() => db()[meta.delegate].findMany({ ...(where ? { where } : {}), ...(select ? { select } : {}) }))).map((r) => rowToDoc(meta, r));
+    },
     lookup: async (from, filter) => {
       const target = modelNameForTable(from);
       if (!target) throw new UnsupportedQueryError(`$lookup from unknown collection "${from}"`);
