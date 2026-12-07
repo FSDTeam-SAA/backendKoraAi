@@ -209,6 +209,15 @@ businessOwnerId: {
       attempts: { type: Number, default: 0 },
     },
 
+    // Account invitation (one-time setup link emailed to a new account).
+    // Only a SHA-256 hash of the token is stored; the raw token lives in the email link.
+    invitation: {
+      tokenHash: { type: String, select: false },
+      sentAt: Date,
+      expiresAt: Date,
+      acceptedAt: Date,
+    },
+
     verificationInfo: {
       verified: {
         type: Boolean,
@@ -282,6 +291,22 @@ userSchema.methods.clearResetPasswordOTP = function () {
     code: null,
     expiresAt: null,
   };
+};
+
+// Invitation link methods
+export const hashInvitationToken = (token) =>
+  crypto.createHash("sha256").update(String(token)).digest("hex");
+
+// Issues a fresh one-time token (replacing any previous one) and returns the raw value.
+userSchema.methods.issueInvitation = function (days = 7) {
+  const token = crypto.randomBytes(32).toString("base64url");
+  this.invitation = {
+    tokenHash: hashInvitationToken(token),
+    sentAt: new Date(),
+    expiresAt: new Date(Date.now() + days * 24 * 60 * 60 * 1000),
+    acceptedAt: null,
+  };
+  return token;
 };
 
 // Static

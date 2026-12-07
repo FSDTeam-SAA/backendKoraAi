@@ -18,12 +18,41 @@ export const sendEmail = async (to,subject, html, options = {}) => {
   });
 };
 
-export const otpEmailTemplate = (otp, purpose = "verification") => {
+const escapeHtml = (value) =>
+  String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+// One-time account setup link (business owner invitations).
+export const invitationEmailTemplate = ({ name, businessName, invitedBy, link, days = 7 }) => {
+  const who = invitedBy ? `${escapeHtml(invitedBy)} has created` : "We have created";
+  const forBusiness = businessName ? ` for <strong>${escapeHtml(businessName)}</strong>` : "";
+  const safeLink = escapeHtml(link);
+  return `
+    <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 32px 28px; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px;">
+      <p style="margin: 0 0 20px; font-size: 13px; letter-spacing: 3px; font-weight: 700; color: #111827;">NOVYA</p>
+      <h2 style="margin: 0 0 12px; color: #111827; font-size: 22px;">Welcome${name ? `, ${escapeHtml(name)}` : ""}!</h2>
+      <p style="margin: 0 0 24px; color: #4b5563; line-height: 1.6;">
+        ${who} your NOVYA business account${forBusiness}. Set your password to open your business dashboard.
+      </p>
+      <p style="margin: 0 0 28px; text-align: center;">
+        <a href="${safeLink}" style="display: inline-block; padding: 14px 28px; background: #2563eb; color: #ffffff; text-decoration: none; font-weight: 600; border-radius: 8px;">Set up your account</a>
+      </p>
+      <p style="margin: 0 0 8px; color: #6b7280; font-size: 13px; line-height: 1.5;">
+        This link works once and expires in ${days} days. If the button doesn't work, copy this address into your browser:
+      </p>
+      <p style="margin: 0 0 24px; font-size: 12px; word-break: break-all;"><a href="${safeLink}" style="color: #2563eb;">${safeLink}</a></p>
+      <p style="margin: 0; color: #9ca3af; font-size: 12px;">
+        If you weren't expecting this email, you can ignore it.
+      </p>
+    </div>
+  `;
+};
+
+export const otpEmailTemplate = (otp, purpose = "verification", minutes = 5) => {
   return `
     <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px;">
       <h2 style="margin: 0 0 12px; color: #111827;">KoraAI Verification Code</h2>
       <p style="margin: 0 0 16px; color: #4b5563; line-height: 1.5;">
-        Use the code below to finish your ${purpose}. This code expires in 5 minutes.
+        Use the code below to finish your ${purpose}. This code expires in ${minutes} minutes.
       </p>
       <div style="margin: 24px 0; padding: 16px; text-align: center; background: #eff6ff; border-radius: 10px;">
         <span style="font-size: 28px; font-weight: 700; letter-spacing: 6px; color: #1d4ed8;">${otp}</span>

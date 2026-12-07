@@ -61,6 +61,8 @@ import { fetchKnowledgeUrl } from "../utils/novyaKnowledgeUrl.js";
 import { searchSalesProspects } from "../utils/salesProspects.js";
 import { commissionSettlementView } from "../utils/salesAccrual.js";
 import { sendPersonalWorkEmail } from "../controller/emailProvider.controller.js";
+import { NvMembership } from "../model/novyaMembership.model.js";
+import { sendOwnerInvitation, invitationStatus } from "../utils/ownerInvitation.js";
 
 const r = express.Router(),
   ok = (res, data, meta) =>
@@ -832,7 +834,7 @@ r.get(
       res,
       await NvOrganization.find(orgScope(req))
         .select(
-          "name org_code status industry country region contacts planSlug mrr billingCycle onboarding referredByPartner_id renewalDate",
+          "name org_code status industry country region contacts planSlug mrr billingCycle onboarding referredByPartner_id renewalDate owner_id",
         )
         .limit(300)
         .lean(),
@@ -848,11 +850,11 @@ r.get(
       ...orgScope(req),
     })
       .select(
-        "name org_code status industry contacts planSlug mrr billingCycle onboarding referredByPartner_id renewalDate",
+        "name org_code status industry contacts planSlug mrr billingCycle onboarding referredByPartner_id renewalDate owner_id",
       )
       .lean();
     if (!org) throw new AppError(404, "Commercial Organization not found");
-    const [leads, contracts, accruals] = await Promise.all([
+    const [leads, contracts, accruals, owner] = await Promise.all([
       Lead.find({ ...leadScope(req), converted_to_org_id: org._id }).lean(),
       NvContract.find({ org_id: org._id })
         .select("title status signedAt startDate endDate contract_code")
@@ -861,8 +863,125 @@ r.get(
         org_id: org._id,
         partner_id: { $in: req.salesIds },
       }).lean(),
+      org.owner_id
+        ? User.findById(org.owner_id).select("name email phoneNumber invitation").lean()
+        : null,
     ]);
-    ok(res, { organization: org, leads, contracts, accruals });
+    const ownerView = owner
+      ? {
+          _id: owner._id,
+          name: owner.name,
+          email: owner.email,
+          phoneNumber: owner.phoneNumber,
+          invitation: invitationStatus(owner),
+        }
+      : null;
+    ok(res, { organization: org, owner: ownerView, leads, contracts, accruals });
+  }),
+);
+
+// Sales Partner -> Business Owner: create the owner's login for a referred
+// Organization. The partner never chooses or sees the password: the owner gets a
+// one-time setup link by email that opens the business dashboard's accept-invite page.
+async function referredOrganization(req) {
+  assertId(req.params.id);
+  const org = await NvOrganization.findOne({
+    _id: req.params.id,
+    ...orgScope(req),
+  });
+  if (!org) throw new AppError(404, "Commercial Organization not found");
+  return org;
+}
+r.post(
+  "/organizations/:id/owner",
+  wrap(async (req, res) => {
+    const org = await referredOrganization(req);
+    if (org.owner_id)
+      throw new AppError(409, "This Organization already has an owner account");
+    const name = text(req.body.name, "Owner name", 120),
+      email = text(req.body.email, "Owner email", 254).toLowerCase(),
+      phoneNumber =
+        req.body.phoneNumber == null || req.body.phoneNumber === ""
+          ? ""
+          : text(req.body.phoneNumber, "Phone number", 50);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+      throw new AppError(400, "A valid owner email is required");
+    if (await User.exists({ email }))
+      throw new AppError(409, "This email is already registered");
+    let owner;
+    const session = await mongoose.startSession();
+    try {
+      await session.withTransaction(async () => {
+        [owner] = await User.create(
+          [
+            {
+              name,
+              email,
+              phoneNumber,
+              businessName: org.name,
+              password: crypto.randomBytes(32).toString("base64url"),
+              role: "business_owner",
+              addedBy: req.user._id,
+              verificationInfo: { verified: true },
+            },
+          ],
+          { session },
+        );
+        const claimed = await NvOrganization.updateOne(
+          { _id: org._id, owner_id: null },
+          { $set: { owner_id: owner._id } },
+          { session },
+        );
+        if (!claimed.modifiedCount)
+          throw new AppError(409, "This Organization already has an owner account");
+        await NvMembership.findOneAndUpdate(
+          { org_id: org._id, user_id: owner._id },
+          { $setOnInsert: { role: "owner", status: "active", permissions: ["*"] } },
+          { upsert: true, session },
+        );
+      });
+    } finally {
+      await session.endSession();
+    }
+    await logAudit(req, {
+      action: "Business owner account created by Sales",
+      category: "access",
+      entityType: "NvOrganization",
+      entityId: org._id,
+      entityName: org.name,
+      meta: { ownerId: owner._id },
+    });
+    const invitation = await sendOwnerInvitation(owner, {
+      businessName: org.name,
+      invitedBy: req.user.name,
+    });
+    ok(res, {
+      owner: { _id: owner._id, name: owner.name, email: owner.email, phoneNumber: owner.phoneNumber },
+      organizationId: org._id,
+      invitation,
+    });
+  }),
+);
+r.post(
+  "/organizations/:id/owner/invite",
+  wrap(async (req, res) => {
+    const org = await referredOrganization(req);
+    if (!org.owner_id) throw new AppError(404, "Create the owner account first");
+    const owner = await User.findById(org.owner_id);
+    if (!owner || owner.role !== "business_owner")
+      throw new AppError(404, "Owner account not found");
+    // Only accounts this Sales team created; never reset a pre-existing owner.
+    if (!req.salesIds.some((x) => id(x) === id(owner.addedBy)))
+      throw new AppError(403, "This owner account was not created by your Sales team");
+    if (owner.isBlocked) throw new AppError(409, "The owner account is blocked");
+    if (owner.invitation?.acceptedAt)
+      throw new AppError(409, "The owner has already set up this account");
+    ok(res, {
+      invitation: await sendOwnerInvitation(owner, {
+        businessName: org.name,
+        invitedBy: req.user.name,
+      }),
+    });
   }),
 );
 r.get(

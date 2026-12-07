@@ -4675,6 +4675,7 @@ model User {
   settings           Json?
   otp                Json?
   resetPasswordOtp   Json?
+  invitation         Json?
   verificationInfo   Json?
   profileImage       Json?
 

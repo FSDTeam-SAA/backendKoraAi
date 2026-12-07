@@ -10,6 +10,8 @@ import {
   logout,
   addSalesPartnerByAdmin,
   addBusinessOwnerBySalePartner,
+  previewInvitation,
+  acceptInvitation,
 } from "../controller/auth.controller.js";
 
 import { protect } from "../middleware/auth.middleware.js";
@@ -42,6 +44,8 @@ router.post('/activate-staff',activateStaff);
 router.post("/forget-password", forgetPassword);
 router.post("/reset-password", resetPassword);
 router.post("/verify-reset-otp", verifyResetPasswordOTP);
+router.post("/invitation/preview", previewInvitation);
+router.post("/invitation/accept", acceptInvitation);
 router.post("/logout", protect, logout);
 router.post(
   "/add-sales-partner",

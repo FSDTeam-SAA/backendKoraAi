@@ -22696,6 +22696,25 @@
       }
      }
     },
+    "invitation": {
+     "k": "group",
+     "t": "Json",
+     "paths": {
+      "tokenHash": {
+       "t": "String",
+       "hidden": true
+      },
+      "sentAt": {
+       "t": "DateTime"
+      },
+      "expiresAt": {
+       "t": "DateTime"
+      },
+      "acceptedAt": {
+       "t": "DateTime"
+      }
+     }
+    },
     "verificationInfo": {
      "k": "group",
      "t": "Json",

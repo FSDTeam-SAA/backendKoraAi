@@ -18,6 +18,8 @@ import { findTenantAccess,requireTenantAccess } from "../utils/novyaTenantAccess
 import { customerMetrics, customerTimeline } from "../utils/novyaCustomer.js";
 import { usagePercent, portfolioSummary } from "../utils/novyaManagementSummary.js";
 import { NvMembership } from "../model/novyaMembership.model.js";
+import { sendOwnerInvitation } from "../utils/ownerInvitation.js";
+import crypto from "node:crypto";
 import mongoose from "mongoose";
 
 const DEFAULT_ONBOARDING = [
@@ -93,13 +95,13 @@ export const orgCreate = catchAsync(async (req, res) => {
     if (!(await User.exists({ _id:owner_id,role:"business_owner" }))) throw new AppError(400,"Owner must be an existing business owner account");
     if (await NvOrganization.exists({ owner_id })) throw new AppError(409,"This owner already has an organization");
   }
-  let tempPassword;
+  let newOwner;
   if (!owner_id && owner?.email) {
     const exists = await User.findOne({ email: owner.email.toLowerCase() });
     if (exists) throw new AppError(409, "A user with this email already exists");
-    tempPassword = owner.password || genCode("Tmp").replace("-", "") + "!a";
-    const u = await User.create({ name: owner.name || rest.name, email: owner.email.toLowerCase(), password: tempPassword, role: "business_owner", verificationInfo: { verified: true } });
-    owner_id = u._id;
+    // An explicit password is kept for compatibility; otherwise the owner is invited by email.
+    newOwner = await User.create({ name: owner.name || rest.name, email: owner.email.toLowerCase(), businessName: rest.name, password: owner.password || crypto.randomBytes(32).toString("base64url"), role: "business_owner", addedBy: req.user._id, verificationInfo: { verified: true } });
+    owner_id = newOwner._id;
   }
   const billingCycle = rest.billingCycle || "monthly";
   const org = await NvOrganization.create({
@@ -109,7 +111,10 @@ export const orgCreate = catchAsync(async (req, res) => {
   });
   await NvOrgActivity.create({ org_id: org._id, type: "system", title: "Organization created", actor_id: req.user._id, actorName: req.user.name });
   await logAudit(req, { action: "Organization created", category: "data", entityType: "NvOrganization", entityId: org._id, entityName: org.name });
-  created(res, { organization: org, ownerTempPassword: tempPassword }, "Organization created"); // temp password shown once — deliver securely & force reset on first login
+  const ownerInvitation = newOwner && !owner.password
+    ? await sendOwnerInvitation(newOwner, { businessName: org.name, invitedBy: req.user.name })
+    : undefined;
+  created(res, { organization: org, ownerInvitation }, "Organization created");
 });
 
 /** GET organizations/overview — Management → Overview KPIs */

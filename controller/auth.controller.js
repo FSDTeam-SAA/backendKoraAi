@@ -1,4 +1,4 @@
-import User from "../model/user.model.js";
+import User, { hashInvitationToken } from "../model/user.model.js";
 import Customer from "../model/customer.model.js";
 import AppError from "../errors/AppError.js";
 import catchAsync from "../utils/catchAsync.js";
@@ -490,5 +490,66 @@ export const addBusinessOwnerBySalePartner = catchAsync(async (req, res) => {
       phoneNumber: businessOwner.phoneNumber,
       role: businessOwner.role,
     },
+  });
+});
+
+
+// ---- Account invitation (one-time setup link) ----
+const INVALID_INVITATION =
+  "This invitation link is invalid or has expired. Ask your sales partner to send a new invitation.";
+
+async function findInvitedUser(token, withPassword = false) {
+  if (typeof token !== "string" || token.length < 20 || token.length > 200) return null;
+  const query = User.findOne({
+    "invitation.tokenHash": hashInvitationToken(token),
+    "invitation.acceptedAt": null,
+    "invitation.expiresAt": { $gt: new Date() },
+    isBlocked: false,
+  });
+  return withPassword ? query.select("+password") : query;
+}
+
+// POST /auth/invitation/preview { token } -> who the link is for (no secrets).
+export const previewInvitation = catchAsync(async (req, res) => {
+  const user = await findInvitedUser(req.body?.token);
+  if (!user) throw new AppError(httpStatus.GONE, INVALID_INVITATION);
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Invitation is valid",
+    data: {
+      name: user.name,
+      email: user.email,
+      businessName: user.businessName || "",
+      expiresAt: user.invitation.expiresAt,
+    },
+  });
+});
+
+// POST /auth/invitation/accept { token, password, confirmPassword }
+export const acceptInvitation = catchAsync(async (req, res) => {
+  const { token, password, confirmPassword } = req.body || {};
+  if (typeof password !== "string" || password.length < 8 || password.length > 128)
+    throw new AppError(httpStatus.BAD_REQUEST, "Password must be 8-128 characters");
+  if (password !== confirmPassword)
+    throw new AppError(httpStatus.BAD_REQUEST, "Passwords do not match");
+  const user = await findInvitedUser(token, true);
+  if (!user) throw new AppError(httpStatus.GONE, INVALID_INVITATION);
+
+  user.password = password;
+  user.verificationInfo.verified = true;
+  user.mustChangePassword = false;
+  user.tokenVersion = (user.tokenVersion || 0) + 1;
+  user.refreshToken = "";
+  user.clearResetPasswordOTP();
+  user.invitation.tokenHash = undefined;
+  user.invitation.acceptedAt = new Date();
+  await user.save();
+
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: "Account set up. You can now sign in.",
+    data: { email: user.email },
   });
 });

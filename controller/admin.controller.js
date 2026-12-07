@@ -11,13 +11,17 @@ import PlatformSetting from "../model/platformSetting.model.js";
 import AppError from "../errors/AppError.js";
 import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/sendResponse.js";
+import crypto from "node:crypto";
+import { sendOwnerInvitation } from "../utils/ownerInvitation.js";
 
 export const createBusinessOwner = catchAsync(async (req, res) => {
   const { name, email, password, phoneNumber } = req.body;
 
-  if (!name || !email || !password || !phoneNumber) {
-    throw new AppError(httpStatus.BAD_REQUEST, "Name, email, password, and phone number are required");
+  if (!name || !email || !phoneNumber) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Name, email, and phone number are required");
   }
+  // Without a password the owner is invited by email and chooses their own.
+  const invite = !password;
 
   const normalizedEmail = email.toLowerCase().trim();
   const exists = await User.findOne({ email: normalizedEmail });
@@ -28,17 +32,30 @@ export const createBusinessOwner = catchAsync(async (req, res) => {
   const owner = await User.create({
     name: name.trim(),
     email: normalizedEmail,
-    password,
+    password: invite ? crypto.randomBytes(32).toString("base64url") : password,
     phoneNumber: phoneNumber.trim(),
     role: "business_owner",
+    addedBy: req.user?._id,
     verificationInfo: { verified: true },
   });
+  const invitation = invite
+    ? await sendOwnerInvitation(owner, { invitedBy: req.user?.name })
+    : undefined;
 
   sendResponse(res, {
     statusCode: httpStatus.CREATED,
     success: true,
     message: "Business owner created successfully",
-    data: owner,
+    // Never echo the created document: it carries the password hash and OTP state.
+    data: {
+      _id: owner._id,
+      name: owner.name,
+      email: owner.email,
+      phoneNumber: owner.phoneNumber,
+      role: owner.role,
+      createdAt: owner.createdAt,
+      invitation,
+    },
   });
 });
 
