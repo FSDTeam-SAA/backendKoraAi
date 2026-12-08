@@ -13,6 +13,14 @@ import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/sendResponse.js";
 import crypto from "node:crypto";
 import { sendOwnerInvitation } from "../utils/ownerInvitation.js";
+import { assertCanGrant } from "../utils/novyaPermissions.js";
+
+// The legacy /admin/users actions only manage customer-facing accounts (owners, partners, employees).
+// Staff (admin) accounts are managed through Team roles, and nobody changes their own account here.
+const assertManageableAccount = (req, user) => {
+  if (String(user._id) === String(req.user._id)) throw new AppError(httpStatus.FORBIDDEN, "You cannot change your own account here");
+  if (user.role === "admin") throw new AppError(httpStatus.FORBIDDEN, "Staff accounts are managed in Team");
+};
 
 export const createBusinessOwner = catchAsync(async (req, res) => {
   const { name, email, password, phoneNumber } = req.body;
@@ -282,6 +290,7 @@ export const updateUser = catchAsync(async (req, res) => {
   if (!user) {
     throw new AppError(httpStatus.NOT_FOUND, "User not found");
   }
+  assertManageableAccount(req, user);
 
   if (email && email.toLowerCase().trim() !== user.email) {
     const existing = await User.findOne({ email: email.toLowerCase().trim(), _id: { $ne: id } });
@@ -306,37 +315,12 @@ export const updateUser = catchAsync(async (req, res) => {
 
 export const updateUserRole = catchAsync(async (req, res) => {
   const { id } = req.params;
-  const { role } = req.body;
-  
-  // Validate ID
+  // Retired: a raw role switch skips the partner / owner / staff setup that each role needs
+  // (and could promote anyone to admin). Roles are assigned when the account is created or invited.
   if (!mongoose.Types.ObjectId.isValid(id)) {
     throw new AppError(httpStatus.BAD_REQUEST, "Invalid user ID");
   }
-  
-  // Validate role
-  const validRoles = ["admin", "sale_partner", "customer"];
-  if (!role || !validRoles.includes(role)) {
-    throw new AppError(httpStatus.BAD_REQUEST, "Valid role is required");
-  }
-  
-  // Update user role
-  const user = await User.findByIdAndUpdate(
-    id,
-    { role },
-    { returnDocument: 'after', runValidators: true }
-  );
-  
-  if (!user) {
-    throw new AppError(httpStatus.NOT_FOUND, "User not found");
-  }
-  
-  // Send response
-  sendResponse(res, {
-    statusCode: httpStatus.OK,
-    success: true,
-    message: "User role updated successfully",
-    data: user
-  });
+  throw new AppError(httpStatus.GONE, "Changing an account role directly is no longer supported. Invite staff through Team, partners through Sales Partners, and owners through Create Business Owner.");
 });
 
 export const suspendUser = catchAsync(async (req, res) => {
@@ -353,6 +337,7 @@ export const suspendUser = catchAsync(async (req, res) => {
   if (!user) {
     throw new AppError(httpStatus.NOT_FOUND, "User not found");
   }
+  assertManageableAccount(req, user);
   
   // Toggle suspension status
   user.isBlocked = !user.isBlocked;
@@ -378,7 +363,13 @@ export const deleteUser = catchAsync(async (req, res) => {
     throw new AppError(httpStatus.BAD_REQUEST, "Invalid user ID");
   }
   
-  // Find and delete user
+  // Permanent deletion is reserved for full administrators (holders of every permission).
+  try { await assertCanGrant(req.user, ["*"]); } catch { throw new AppError(httpStatus.FORBIDDEN, "Only a full administrator can permanently delete an account. Suspend it instead."); }
+  const target = await User.findById(id);
+  if (!target) {
+    throw new AppError(httpStatus.NOT_FOUND, "User not found");
+  }
+  assertManageableAccount(req, target);
   const user = await User.findByIdAndDelete(id);
   
   if (!user) {

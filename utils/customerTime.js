@@ -116,5 +116,7 @@ export async function captureCustomerTime({ userId, orgId, body }) {
       await CustomerTimeOperation.create([{ org_id: orgId, user_id: userId, operationId: body.operationId, deviceId: body.deviceId, kind: body.kind, occurredAt: at, fingerprint, attendance_id: row._id }], { session });
     });
   } catch (e) { if (e.code === 11000) throw new AppError(409, 'A concurrent time entry changed this workday. Reload first.'); throw e; }
+  // The team status shown to the owner follows the clock: in → working, break → on break, out → off.
+  if (!replayed) await Employee.updateOne({ userId }, { $set: { status: { clock_in: 'working', break_start: 'on_break', break_end: 'working', clock_out: 'off' }[body.kind] } });
   return { snapshot: await timeSnapshot(userId, orgId), replayed };
 }

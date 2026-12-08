@@ -437,3 +437,20 @@ test("Revoking one tracked login session immediately denies its token and leaves
   assert.equal((await get("/context", first)).status, 401);
   assert.equal((await get("/context", second)).status, 200);
 });
+test("Lead edits keep consent, reject bad or duplicate emails, and captured Leads keep their territory", async () => {
+  const { default: Territory } = await import("../model/territory.model.js");
+  const patch = (path, body) => request(app).patch(`/api/v1/sales-experience${path}`).set("Authorization", `Bearer ${partnerToken}`).send(body);
+  const second = await post("/leads", { name: "Second prospect", email: "second@example.invalid" });
+  assert.equal(second.status, 200, JSON.stringify(second.body));
+  assert.equal((await patch(`/leads/${second.body.data._id}`, { email: "not-an-email" })).status, 400);
+  assert.equal((await patch(`/leads/${second.body.data._id}`, { email: "prospect@example.invalid" })).status, 409);
+  const kept = await patch(`/leads/${second.body.data._id}`, { consentSource: "Met at trade fair, agreed to contact" });
+  assert.equal(kept.status, 200, JSON.stringify(kept.body));
+  assert.equal(kept.body.data.consentSource, "Met at trade fair, agreed to contact");
+  const mine = await Territory.create({ name: "Partner area", assigned_partner_id: partner._id, status: "active" });
+  const foreign = await Territory.create({ name: "Other area", assigned_partner_id: other._id, status: "active" });
+  const captured = await post("/leads", { name: "Found prospect", source: "lead_generator", territory_id: String(mine._id) });
+  assert.equal(captured.status, 200, JSON.stringify(captured.body));
+  assert.equal(String(captured.body.data.territory_id), String(mine._id));
+  assert.equal((await post("/leads", { name: "Foreign prospect", territory_id: String(foreign._id) })).status, 403);
+});

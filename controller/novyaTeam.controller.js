@@ -3,7 +3,7 @@ import catchAsync from "../utils/catchAsync.js";
 import User from "../model/user.model.js";
 import { assertId, genCode, ok, created, paginate, searchFilter, logAudit, daysAgo, pct } from "../utils/novyaHelpers.js";
 import { makeCrud } from "../utils/novyaCrud.js";
-import { assertPermission } from "../utils/novyaPermissions.js";
+import { assertPermission, assertCanGrant } from "../utils/novyaPermissions.js";
 import { uploadOnCloudinary } from "../utils/commonMethod.js";
 import { NvRole, NvDepartment, NvTeamMember, NvTimeOff, NvPerformanceReview, NvJobOpening, NvCandidate, NvOnboarding } from "../model/novyaTeam.model.js";
 
@@ -67,6 +67,9 @@ export const memberUpdate = catchAsync(async (req, res) => {
   if ((body.role_id !== undefined && String(body.role_id || "") !== String(m.role_id || "")) || body.access !== undefined || (body.status !== undefined && body.status !== m.status)) {
     await assertPermission(req.user, "team.access");
     if (String(m.user_id) === String(req.user._id)) throw new AppError(403, "Another administrator must change your own access");
+    if (m.role_id) { const current = await NvRole.findById(m.role_id).lean(); await assertCanGrant(req.user, current?.permissions); }
+    if (body.role_id) { assertId(body.role_id); const role = await NvRole.findById(body.role_id).lean(); if (!role) throw new AppError(400, "Role not found"); await assertCanGrant(req.user, role.permissions); }
+    if (body.access?.permissionsOverride !== undefined) await assertCanGrant(req.user, body.access.permissionsOverride);
   }
   if (body.compensation !== undefined) {
     await assertPermission(req.user, "team.compensation.write");
@@ -90,6 +93,7 @@ export const memberInvite = catchAsync(async (req, res) => {
   const { name, email, title, department_id, role_id, manager_id, startDate, contractType } = req.body;
   if (!name || !email) throw new AppError(400, "name and email are required");
   if (await NvTeamMember.findOne({ email: email.toLowerCase() })) throw new AppError(409, "A team member with this email already exists");
+  if (role_id) { assertId(role_id); const role = await NvRole.findById(role_id).lean(); if (!role) throw new AppError(400, "Role not found"); await assertCanGrant(req.user, role.permissions); }
   let user = await User.findOne({ email: email.toLowerCase() });
   if (user && user.role !== "admin") throw new AppError(409, "This email belongs to a non-staff account. Use a separate internal account.");
   let tempPassword;
@@ -142,20 +146,28 @@ export const teamOverview = catchAsync(async (req, res) => {
 });
 
 // ═════════ Departments & Roles ═════════
-const deptCrud = makeCrud(NvDepartment, { label: "Department", searchFields: ["name"],populate:[{path:"lead_id",select:"name title"},{path:"parent_id",select:"name"}],allowed:["name","description","lead_id","parent_id","budget"] });
+const deptCrud = makeCrud(NvDepartment, { label: "Department", searchFields: ["name"],populate:[{path:"lead_id",select:"name title"},{path:"parent_id",select:"name"}],allowed:["name","description","lead_id","parent_id","budget"], audit: true,
+  beforeDelete: async (doc) => { if (await NvTeamMember.exists({ department_id: doc._id })) throw new AppError(409, "Move this department's members to another department first"); if (await NvDepartment.exists({ parent_id: doc._id })) throw new AppError(409, "Remove or move its sub-departments first"); } });
 export const deptList = catchAsync(async (req, res) => {
   const [depts, counts] = await Promise.all([NvDepartment.find().populate("lead_id", "name").lean(), NvTeamMember.aggregate([{ $group: { _id: "$department_id", n: { $sum: 1 } } }])]);
   ok(res, depts.map((d) => ({ ...d, members: counts.find((c) => String(c._id) === String(d._id))?.n || 0 })), "Departments");
 });
 export const deptCreate = deptCrud.create; export const deptUpdate = deptCrud.update; export const deptDelete = deptCrud.remove; export const deptGet = deptCrud.get;
 
-const roleCrud = makeCrud(NvRole, { label: "Role", searchFields: ["name"], beforeCreate: (b) => { if (typeof b.name !== "string" || !b.name.trim()) throw new AppError(400, "Role name is required"); return { ...b, name: b.name.trim(), slug: b.slug || b.name.trim().toLowerCase().replace(/\W+/g, "-") }; },
-  allowed: ["name", "slug", "description", "permissions", "level"],
+const roleCrud = makeCrud(NvRole, { label: "Role", searchFields: ["name"], beforeCreate: async (b, req) => { if (typeof b.name !== "string" || !b.name.trim()) throw new AppError(400, "Role name is required"); await assertCanGrant(req.user, b.permissions); return { ...b, name: b.name.trim(), slug: b.slug || b.name.trim().toLowerCase().replace(/\W+/g, "-") }; },
+  allowed: ["name", "slug", "description", "permissions", "level"], audit: true,
+  beforeDelete: async (doc, req) => {
+    if (doc.isSystem) throw new AppError(409, "System roles cannot be deleted");
+    if (await NvTeamMember.exists({ role_id: doc._id })) throw new AppError(409, "Assign this role's members to another role first");
+    await assertCanGrant(req.user, doc.permissions);
+  },
   beforeUpdate: async (body, doc, req) => {
     if (body.permissions !== undefined && await NvTeamMember.exists({ user_id: req.user._id, role_id: doc._id })) throw new AppError(403, "Another administrator must change your own role permissions");
+    await assertCanGrant(req.user, doc.permissions);
+    if (body.permissions !== undefined) await assertCanGrant(req.user, body.permissions);
     return body;
   },
-  beforeDelete: async (doc) => { if (doc.isSystem) throw new AppError(400, "System roles cannot be deleted"); if (await NvTeamMember.countDocuments({ role_id: doc._id })) throw new AppError(400, "Role is still assigned to members"); } });
+});
 export const roleList = catchAsync(async (req, res) => {
   const [roles, counts] = await Promise.all([NvRole.find().sort({ level: -1 }).lean(), NvTeamMember.aggregate([{ $group: { _id: "$role_id", n: { $sum: 1 } } }])]);
   ok(res, roles.map((r) => ({ ...r, members: counts.find((c) => String(c._id) === String(r._id))?.n || 0 })), "Roles");

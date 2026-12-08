@@ -9,6 +9,10 @@ import { generateOTP } from "../utils/commonMethod.js";
 import { sendEmail } from "../utils/sendEmail.js";
 import {decryptMfa,totpCounter} from '../utils/novyaMfa.js';
 import {NvAuthSession} from '../model/salesExperience.model.js';
+import { NvTeamMember } from '../model/novyaTeam.model.js';
+import { provisionSalesPartner } from '../utils/provisionSalesPartner.js';
+import { roleCatalog } from '../utils/novyaRoleCatalog.js';
+import { assertCanGrant } from '../utils/novyaPermissions.js';
 import { staffSlugOf, isScopedStaff } from "../utils/staffIdentity.js";
 import { refreshHash } from './mobileIdentity.controller.js';
 
@@ -269,27 +273,24 @@ export const forgetPassword = catchAsync(async (req, res) => {
     throw new AppError(httpStatus.BAD_REQUEST, "Email is required");
   }
 
-  const user = await User.findOne({
-    email: email.toLowerCase().trim(),
-  });
+  const normalizedEmail = String(email).toLowerCase().trim();
+  const user = await User.findOne({ email: normalizedEmail });
 
-  if (!user) {
-    throw new AppError(httpStatus.NOT_FOUND, "User not found");
+  // Same answer whether or not the address has an account (no account discovery).
+  if (user) {
+    const otp = generateOTP();
+    user.setResetPasswordOTP(otp);
+    await user.save();
+    await sendEmail(user.email, "Reset Password OTP", `Your OTP is ${otp}`);
   }
-
-  const otp = generateOTP();
-
-  user.setResetPasswordOTP(otp);
-  await user.save();
-
-  await sendEmail(user.email, "Reset Password OTP", `Your OTP is ${otp}`);
 
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: "Reset password OTP sent",
+    message: "If this email has an account, a reset code has been sent",
     data: {
-      email: user.email,    },
+      email: normalizedEmail,
+    },
   });
 });
 
@@ -305,7 +306,8 @@ export const verifyResetPasswordOTP = catchAsync(async (req, res) => {
   });
 
   if (!user) {
-    throw new AppError(httpStatus.NOT_FOUND, "User not found");
+    // Unknown address looks like a wrong code (no account discovery).
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid or expired OTP");
   }
 
   if (!user.isResetPasswordOTPValid(otp)) {
@@ -333,15 +335,19 @@ export const resetPassword = catchAsync(async (req, res) => {
   }
 
   if (password !== confirmPassword) {
-    throw new AppError(httpStatus.BAD_REQUEST, "Passwords not match");
+    throw new AppError(httpStatus.BAD_REQUEST, "Passwords do not match");
+  }
+
+  if (typeof password !== "string" || password.length < 8 || password.length > 128) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Password must be 8-128 characters");
   }
 
   const user = await User.findOne({
-    email: email.toLowerCase().trim(),
+    email: String(email).toLowerCase().trim(),
   }).select("+password");
 
   if (!user) {
-    throw new AppError(httpStatus.NOT_FOUND, "User not found");
+    throw new AppError(httpStatus.BAD_REQUEST, "Invalid or expired OTP");
   }
 
   if (!user.isResetPasswordOTPValid(otp)) {
@@ -355,8 +361,16 @@ export const resetPassword = catchAsync(async (req, res) => {
   user.tokenVersion = (user.tokenVersion || 0) + 1;
   user.refreshToken = "";
   user.clearResetPasswordOTP();
+  if (user.verificationInfo) user.verificationInfo.verified = true;
 
   await user.save();
+
+  // An invited staff member (e.g. a sales partner) who resets before activating has proven they own the
+  // inbox with the emailed code, which replaces the temporary password: complete the activation too.
+  if (user.role === "admin") {
+    const member = await NvTeamMember.findOne({ user_id: user._id, status: "invited" });
+    if (member) { member.status = "active"; member.lifecycle.push({ stage: "Activated", date: new Date() }); await member.save(); }
+  }
 
   sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -396,50 +410,32 @@ export const logout = catchAsync(async (req, res) => {
 export const addSalesPartnerByAdmin = catchAsync(async (req, res) => {
   const { name, email, password, confirmPassword, phoneNumber } = req.body;
 
-  const admin = req.user;
-
-  if (admin.role !== "admin") {
+  if (req.user.role !== "admin") {
     throw new AppError(httpStatus.FORBIDDEN, "Only admin can add sales partners");
   }
-
   if (!name || !email || !password || !confirmPassword || !phoneNumber) {
     throw new AppError(httpStatus.BAD_REQUEST, "All fields required");
   }
-
   if (password !== confirmPassword) {
-    throw new AppError(httpStatus.BAD_REQUEST, "Passwords not match");
+    throw new AppError(httpStatus.BAD_REQUEST, "Passwords do not match");
   }
-
-  const exists = await User.findOne({
-    email: email.toLowerCase().trim(),
-  });
-
-  if (exists) {
+  if (typeof password !== "string" || password.length < 8 || password.length > 128) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Password must be 8-128 characters");
+  }
+  if (await User.exists({ email: String(email).toLowerCase().trim() })) {
     throw new AppError(httpStatus.BAD_REQUEST, "Email already exists");
   }
-
-  const salesPartner = await User.create({
-    name,
-    email: email.toLowerCase().trim(),
-    password,
-    phoneNumber,
-    role: "sale_partner",
-  });
-
-  const otp = generateOTP();
-
-  salesPartner.setOTP(otp);
-  await salesPartner.save();
-
-  await sendEmail(salesPartner.email, "Email Verification OTP", `Your OTP is ${otp}`);
+  // Same records as the Team invite: the user plus an active Sales Partner staff membership, so the
+  // Sales dashboard accepts the login straight away. Nobody can hand out permissions they lack.
+  await assertCanGrant(req.user, roleCatalog.sales_partner.permissions);
+  const result = await provisionSalesPartner({ name, email, password }, { apply: true });
+  await User.updateOne({ _id: result.userId }, { $set: { phoneNumber: String(phoneNumber).trim() } });
 
   sendResponse(res, {
     statusCode: httpStatus.CREATED,
     success: true,
-    message: "Sales partner added successfully. Verify OTP sent to email.",
-    data: {
-      email: salesPartner.email,
-      role: salesPartner.role,    },
+    message: "Sales partner added. They can sign in to the Sales dashboard with this email and password.",
+    data: { email: result.email, role: "sale_partner" },
   });
 });
 

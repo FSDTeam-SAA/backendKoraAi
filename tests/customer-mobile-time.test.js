@@ -120,7 +120,10 @@ test('revoked mobile access, forged fields, future timestamps and old toggle wri
   const current = await snapshot();
   assert.equal((await api('patch', '/events', { ...body('clock_in', 200, 'time-forged-write01', current.revision), userId: owner._id })).status, 400);
   assert.equal((await api('patch', '/events', { ...body('clock_in', 200, 'time-future-write01', current.revision), occurredAt: new Date(Date.now() + 3600000).toISOString() })).status, 400);
-  const legacy = await request(app).post('/legacy-time').set('Authorization', `Bearer ${token(worker)}`).send({ action: 'break' }); assert.equal(legacy.status, 409);
+  // The app's old endpoint now writes through the same engine: with two businesses it needs one selected,
+  // and a break cannot start while off duty.
+  const legacy = await request(app).post('/legacy-time').set('Authorization', `Bearer ${token(worker)}`).send({ action: 'break' }); assert.equal(legacy.status, 400);
+  const scoped = await request(app).post('/legacy-time').set('Authorization', `Bearer ${token(worker)}`).set('x-organization-id', String(org._id)).send({ action: 'break' }); assert.equal(scoped.status, 409);
   await Employee.updateMany({ userId: worker._id }, { $set: { koraGoAccess: false } });
   assert.equal((await api('get', '')).status, 403);
 });
@@ -184,4 +187,17 @@ test('incomplete legacy source is flagged without inventing a running shift', as
   await Attendance.create({ userId: actor._id, org_id: org._id, date: dateKey(start, 'UTC'), checkInTime: start, checkOutTime: null, isActiveSession: false, totalWorkedMinutes: 15 });
   assert.equal((await api('get', '', undefined, actor)).status, 409);
   const entries = await api('get', '/entries', undefined, actor); assert.equal(entries.status, 200); assert.equal(entries.body.data.entries[0].timeUnavailable, true); assert.equal(entries.body.data.entries[0].workedMinutes, 15); assert.deepEqual(entries.body.data.entries[0].sessions, []);
+});
+test('employee app attendance (old endpoint) checks in, toggles a break and checks out through the time engine', async () => {
+  const actor = await newWorker('app-time');
+  const post = (action) => request(app).post('/legacy-time').set('Authorization', `Bearer ${token(actor)}`).send({ action });
+  const status = async () => (await Employee.findOne({ userId: actor._id }).lean()).status;
+  let r = await post('check-in'); assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(r.body.data.state, 'working'); assert.equal(await status(), 'working');
+  assert.equal((await post('check-in')).status, 409);
+  r = await post('break'); assert.equal(r.status, 200); assert.equal(r.body.data.isOnBreak, true); assert.equal(await status(), 'on_break');
+  r = await post('break'); assert.equal(r.status, 200); assert.equal(r.body.data.state, 'working');
+  r = await post('check-out'); assert.equal(r.status, 200); assert.equal(r.body.data.isActiveSession, false); assert.equal(await status(), 'off');
+  assert.equal((await post('check-out')).status, 409);
+  assert.equal((await api('get', '', undefined, actor)).body.data.state, 'off');
+  assert.equal((await request(app).post('/legacy-time').set('Authorization', `Bearer ${token(owner)}`).send({ action: 'check-in' })).status, 403);
 });

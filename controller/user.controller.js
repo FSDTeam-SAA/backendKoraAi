@@ -208,10 +208,10 @@ export const changePassword = catchAsync(async (req, res) => {
     );
   }
 
-  if (String(newPassword).length < 6) {
+  if (String(newPassword).length < 8 || String(newPassword).length > 128) {
     throw new AppError(
       httpStatus.BAD_REQUEST,
-      "New password must be at least 6 characters"
+      "New password must be 8-128 characters"
     );
   }
 

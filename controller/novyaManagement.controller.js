@@ -380,6 +380,8 @@ export const customerCreate = catchAsync(async (req, res) => {
 export const userDirectory = catchAsync(async (req, res) => {
   const filter = { ...searchFilter(req.query.q, ["name", "email"]) };
   if (req.query.role) filter.role = req.query.role;
+  // Organization setup picks only owners who do not already own an organization.
+  if (req.query.withoutOrganization === "true") filter._id = { $nin: await NvOrganization.distinct("owner_id") };
   const { data, meta } = await paginate(User, filter, req.query, { select: "name email role isBlocked createdAt" });
   ok(res, data, "User directory", { meta });
 });

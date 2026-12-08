@@ -6,13 +6,13 @@ export const activateSales = catchAsync(async (req, res) => {
   const { email, temporaryPassword, password, confirmPassword } = req.body;
   if (
     typeof password !== "string" ||
-    password.length < 10 ||
+    password.length < 8 ||
     password.length > 128 ||
     password !== confirmPassword
   )
     throw new AppError(
       400,
-      "Matching passwords of 10-128 characters are required",
+      "Matching passwords of 8-128 characters are required",
     );
   const user = await User.findOne({
     email: String(email || "")
@@ -57,8 +57,8 @@ export const activateStaff = catchAsync(async (req, res) => {
   const { email, temporaryPassword, password, confirmPassword, scope } = req.body;
   const slugs = activationScopes[scope];
   if (!slugs) throw new AppError(400, "Unknown activation scope");
-  if (typeof password !== "string" || password.length < 10 || password.length > 128 || password !== confirmPassword)
-    throw new AppError(400, "Matching passwords of 10-128 characters are required");
+  if (typeof password !== "string" || password.length < 8 || password.length > 128 || password !== confirmPassword)
+    throw new AppError(400, "Matching passwords of 8-128 characters are required");
   const user = await User.findOne({ email: String(email || "").trim().toLowerCase(), isBlocked: false }).select("+password");
   const member = user ? await NvTeamMember.findOne({ user_id: user._id, status: "invited" }).populate("role_id", "slug") : null;
   if (!user || !member || !slugs.includes(member.role_id?.slug) || typeof temporaryPassword !== "string" ||

@@ -31,7 +31,7 @@ before(async () => {
   initSocket({ use() {}, on() {}, to() { return { emit() {} }; } });
   owner = await User.create({ name: 'Hours Owner', email: 'hours-owner@example.invalid', password: 'test-password', role: 'business_owner', timezone: 'UTC' });
   employee = await User.create({ name: 'Hours Staff', email: 'hours-staff@example.invalid', password: 'test-password', role: 'employee', businessOwnerId: owner._id });
-  await Employee.create({ owner_id: owner._id, userId: employee._id, workingHours: { start: '09:00', end: '18:00' } });
+  await Employee.create({ owner_id: owner._id, userId: employee._id, workingHours: { start: '09:00', end: '18:00' }, daysOff: [] });
   customer = await Customer.create({ owner_id: owner._id, name: 'Booking customer' });
   org = await NvOrganization.create({ org_code: 'ORG-HOURS', name: 'Hours business', owner_id: owner._id, status: 'active', locations: [{ name: 'Main location' }] });
   const plan = await ensurePlanVersion('pro'); await Subscription.create({ owner_id: owner._id, org_id: org._id, planVersion_id: plan._id, status: 'active' });

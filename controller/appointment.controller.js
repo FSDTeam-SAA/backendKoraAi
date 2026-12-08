@@ -12,6 +12,8 @@ import Attendance from "../model/attendance.model.js";
 import Leave from "../model/leave.model.js";
 import { assertBusinessWallClockHours, loadBusinessOpeningHours, openingHoursForDate } from '../utils/businessOpeningHours.js';
 import { ownerContext } from './businessOverview.controller.js';
+import { businessOwnerIdOf, escapeRegex } from '../utils/businessScope.js';
+import { NvReservationBlock } from '../model/novyaBooking.model.js';
 
 
 const timeToMin = (t) => {
@@ -220,6 +222,21 @@ const throwDuplicateSlotError = (error) => {
   throw error;
 };
 
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+// The employee's own schedule: working hours, weekly days off and approved leave.
+const assertEmployeeAvailable = async ({ employee, employeeRecord, day, startTime, endTime }) => {
+  const weekday = WEEKDAYS[new Date(`${day}T12:00:00Z`).getUTCDay()];
+  if ((employeeRecord.daysOff || []).map((value) => String(value).toLowerCase()).includes(weekday)) {
+    throw new AppError(httpStatus.BAD_REQUEST, `This employee does not work on ${weekday[0].toUpperCase()}${weekday.slice(1)}s`);
+  }
+  const hours = employeeRecord.workingHours || {};
+  if (hours.start && hours.end && (timeStringToMinutes(startTime) < timeStringToMinutes(hours.start) || timeStringToMinutes(endTime) > timeStringToMinutes(hours.end))) {
+    throw new AppError(httpStatus.BAD_REQUEST, `Outside this employee's working hours (${hours.start}–${hours.end})`);
+  }
+  const onLeave = await Leave.exists({ user: employee, status: "Approved", startDate: { $lte: new Date(`${day}T23:59:59.999Z`) }, endDate: { $gte: new Date(`${day}T00:00:00.000Z`) } });
+  if (onLeave) throw new AppError(httpStatus.BAD_REQUEST, "This employee is on approved leave that day");
+};
+
 const checkSlotConflict = async ({
   employee,
   appointmentDate,
@@ -229,8 +246,11 @@ const checkSlotConflict = async ({
   ownerId = null,
   location = null,
 }) => {
-  const employeeRecord = await Employee.findOne({ userId: employee, ...(ownerId ? { owner_id: ownerId } : {}) }).select('owner_id').lean();
-  if (employeeRecord) await assertBusinessWallClockHours({ ownerId: employeeRecord.owner_id, locationId: location, day: formatLocalDate(new Date(appointmentDate)), startMinute: timeStringToMinutes(startTime), endMinute: timeStringToMinutes(endTime) });
+  const employeeRecord = await Employee.findOne({ userId: employee, ...(ownerId ? { owner_id: ownerId } : {}) }).select('owner_id workingHours daysOff').lean();
+  if (employeeRecord) {
+    await assertBusinessWallClockHours({ ownerId: employeeRecord.owner_id, locationId: location, day: formatLocalDate(new Date(appointmentDate)), startMinute: timeStringToMinutes(startTime), endMinute: timeStringToMinutes(endTime) });
+    await assertEmployeeAvailable({ employee, employeeRecord, day: formatLocalDate(new Date(appointmentDate)), startTime, endTime });
+  }
   const query = {
     employee,
     appointmentDate,
@@ -351,9 +371,15 @@ export const getAvailableSlots = catchAsync(async (req, res) => {
     }))
     .sort((a, b) => timeStringToMinutes(a.startTime) - timeStringToMinutes(b.startTime));
 
-  const employeeRecord = await Employee.findOne({ userId: employee, ...(req.user.role === 'business_owner' ? { owner_id: req.user._id } : {}) }).select('owner_id workingHours').lean();
+  const employeeRecord = await Employee.findOne({ userId: employee, ...(req.user.role === 'business_owner' ? { owner_id: req.user._id } : {}) }).select('owner_id workingHours daysOff').lean();
   const policy = employeeRecord ? await loadBusinessOpeningHours(employeeRecord.owner_id, req.query.location) : null;
-  const opening = openingHoursForDate(policy, formatLocalDate(appointmentDate));
+  let opening = openingHoursForDate(policy, formatLocalDate(appointmentDate));
+  if (employeeRecord) {
+    const day = formatLocalDate(appointmentDate), weekday = WEEKDAYS[new Date(`${day}T12:00:00Z`).getUTCDay()];
+    const off = (employeeRecord.daysOff || []).map((value) => String(value).toLowerCase()).includes(weekday) ||
+      await Leave.exists({ user: employee, status: "Approved", startDate: { $lte: new Date(`${day}T23:59:59.999Z`) }, endDate: { $gte: new Date(`${day}T00:00:00.000Z`) } });
+    if (off) opening = { ...(opening || {}), closed: true };
+  }
   const availableRanges = [];
   let cursor = opening && !opening.closed ? Math.max(opening.startMinute, timeStringToMinutes(employeeRecord?.workingHours?.start || '00:00')) : timeStringToMinutes('08:00');
   const workingEndTime = opening && !opening.closed ? Math.min(opening.endMinute, timeStringToMinutes(employeeRecord?.workingHours?.end || '23:59')) : timeStringToMinutes('17:00');
@@ -1628,6 +1654,7 @@ export const updateAppointment = catchAsync(async (req, res) => {
     location,
     color,
     bookingNotes,
+    employee: requestedEmployee,
   } = req.body;
 
   if (!isValidObjectId(id)) {
@@ -1656,10 +1683,30 @@ export const updateAppointment = catchAsync(async (req, res) => {
       "You are not authorized to update this appointment"
     );
   }
-  if (appointment.org_id) throw new AppError(409, 'Use the business schedule appointment actions for a provider booking so availability reservations stay consistent');
+  // Provider (organization) bookings are edited through the business schedule so availability
+  // reservations stay consistent. The assigned employee may still move the session through its
+  // states (start, complete, no-show, cancel) from the employee app.
+  const providerBooking = Boolean(appointment.org_id);
+  const statusOnlyByEmployee = isEmployee && status !== undefined && !isRescheduleRequest &&
+    [internalNotes, aiSummary, title, service, location, color, bookingNotes].every((value) => value === undefined);
+  if (providerBooking && !statusOnlyByEmployee) throw new AppError(409, 'Use the business schedule appointment actions for a provider booking so availability reservations stay consistent');
+
+  // Reassignment: only the owning business or the staff member who booked it may hand the
+  // appointment to another employee. Provider bookings hold staff reservations, so they are rebooked instead.
+  const previousEmployee = appointment.employee;
+  const reassign = requestedEmployee !== undefined && requestedEmployee !== null && requestedEmployee !== '' && String(requestedEmployee) !== String(appointment.employee);
+  if (reassign) {
+    if (!ownsAppointment && !(isCreator && req.user.role !== 'user')) throw new AppError(httpStatus.FORBIDDEN, 'Only the business can assign this appointment to another employee');
+    if (providerBooking) throw new AppError(409, 'This online booking reserved the employee. Cancel it and book again to change the employee.');
+    if (["completed", "cancelled", "started", "no_show"].includes(appointment.status)) throw new AppError(httpStatus.BAD_REQUEST, `Cannot reassign a ${appointment.status} appointment`);
+    if (req.user.role === 'business_owner') await validateOwnerEmployee(requestedEmployee, req.user._id);
+    else await validateEmployeeUser(requestedEmployee);
+    if (!isRescheduleRequest) await checkSlotConflict({ employee: requestedEmployee, appointmentDate: appointment.appointmentDate, startTime: appointment.startTime, endTime: appointment.endTime, excludeAppointmentId: appointment._id, ownerId: req.user.role === 'business_owner' ? req.user._id : null, location: typeof location === 'string' ? location : appointment.location });
+    appointment.employee = requestedEmployee;
+  }
 
   // CLIENT / CREATOR ACTIONS
-  if (canManageSchedule) {
+  if (canManageSchedule && !providerBooking) {
     if (typeof location === 'string' && location !== appointment.location && !isRescheduleRequest) await checkSlotConflict({ employee: appointment.employee, appointmentDate: appointment.appointmentDate, startTime: appointment.startTime, endTime: appointment.endTime, excludeAppointmentId: appointment._id, ownerId: req.user.role === 'business_owner' ? req.user._id : null, location });
     if (appointmentDate || startTime || endTime) {
       if (!appointmentDate || !startTime || !endTime) {
@@ -1844,10 +1891,19 @@ export const updateAppointment = catchAsync(async (req, res) => {
     }
   }
 
+  if (providerBooking && previousStatus !== appointment.status) {
+    appointment.history = [...(appointment.history || []), { action: appointment.status, actor: String(req.user._id), at: new Date(), before: { status: previousStatus } }];
+  }
+
   try {
     await appointment.save();
   } catch (error) {
     throwDuplicateSlotError(error);
+  }
+
+  // A cancelled provider booking frees its reserved time for new bookings.
+  if (providerBooking && appointment.status === "cancelled" && previousStatus !== "cancelled") {
+    await NvReservationBlock.deleteMany({ appointment_id: appointment._id, org_id: appointment.org_id });
   }
 
   const result = await populateAppointmentRelations(
@@ -1868,6 +1924,29 @@ export const updateAppointment = catchAsync(async (req, res) => {
         metadata: {
           status: result.status,
         },
+      });
+    } else if (reassign) {
+      await createNotifications({
+        recipient: result.employee._id,
+        sender: req.user._id,
+        type: "appointment",
+        title: "New appointment assigned",
+        body: `${req.user.name} assigned you ${getAppointmentGuestName(result, "a customer")} for ${buildAppointmentSlotLabel(result)}`,
+        link: `/appointment/${result._id}`,
+        reference: result._id,
+        referenceModel: "Appointment",
+        metadata: { status: result.status, appointmentDate: formatLocalDate(new Date(result.appointmentDate)), startTime: result.startTime, endTime: result.endTime },
+      });
+      await createNotifications({
+        recipient: previousEmployee,
+        sender: req.user._id,
+        type: "appointment",
+        title: "Appointment reassigned",
+        body: `${req.user.name} moved ${buildAppointmentSlotLabel(result)} to ${result.employee?.name || "another employee"}`,
+        link: `/appointment/${result._id}`,
+        reference: result._id,
+        referenceModel: "Appointment",
+        metadata: { status: result.status },
       });
     } else if (isRescheduleRequest) {
       await createNotifications({
@@ -2045,14 +2124,21 @@ export const getDailyBriefing = catchAsync(async (req, res) => {
 export const getAllEmployees = catchAsync(async (req, res) => {
   const { search, limit = 50, page = 1 } = req.query;
 
-  const query = { role: "employee" };
+  // Only colleagues of the caller's own business (its employees and its owner).
+  const ownerId = businessOwnerIdOf(req.user);
+  if (!ownerId) throw new AppError(httpStatus.FORBIDDEN, "Only business owners and employees can list colleagues");
+  const query = {
+    _id: { $ne: req.user._id },
+    $and: [{ $or: [{ role: "employee", businessOwnerId: ownerId }, { _id: ownerId }] }],
+  };
 
   if (search) {
-    query.$or = [
-      { name: { $regex: search, $options: "i" } },
-      { email: { $regex: search, $options: "i" } },
-      { phoneNumber: { $regex: search, $options: "i" } },
-    ];
+    const pattern = escapeRegex(String(search).slice(0, 100));
+    query.$and.push({ $or: [
+      { name: { $regex: pattern, $options: "i" } },
+      { email: { $regex: pattern, $options: "i" } },
+      { phoneNumber: { $regex: pattern, $options: "i" } },
+    ] });
   }
 
   const skip = (Number(page) - 1) * Number(limit);

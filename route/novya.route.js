@@ -18,7 +18,7 @@ import User from "../model/user.model.js";
 import AppError from "../errors/AppError.js";
 import catchAsync from "../utils/catchAsync.js";
 import { NvTeamMember } from "../model/novyaTeam.model.js";
-import { requirePermission } from "../utils/novyaPermissions.js";
+import { requirePermission, permissionsOf } from "../utils/novyaPermissions.js";
 import tenantAccess from "./novyaTenantAccess.route.js";
 import external from "./novyaExternal.route.js";
 
@@ -28,7 +28,7 @@ router.use(protect, isAdmin, requirePasswordChanged, requirePermission('platform
 router.get("/context", catchAsync(async (req,res) => {
   const member = await NvTeamMember.findOne({ user_id:req.user._id }).populate("role_id","name permissions").lean();
   if (member && !["active","invited","on_leave"].includes(member.status)) throw new AppError(403,"This staff account is inactive");
-  res.json({ success:true, data:{ role:member?.role_id?.name || "Platform administrator", permissions:member ? [...new Set([...(member.role_id?.permissions || []),...(member.access?.permissionsOverride || [])])] : ["*"], scope:"Platform", environment:process.env.NODE_ENV || "development", actor:{ id:req.user._id,name:req.user.name } } });
+  res.json({ success:true, data:{ role:member?.role_id?.name || "Platform administrator", permissions:[...await permissionsOf(req.user)], scope:"Platform", environment:process.env.NODE_ENV || "development", actor:{ id:req.user._id,name:req.user.name } } });
 }));
 router.get("/overview", getOverview);
 router.use("/tenant-access",tenantAccess);

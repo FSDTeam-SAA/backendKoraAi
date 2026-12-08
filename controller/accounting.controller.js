@@ -6,6 +6,7 @@ import AppError from "../errors/AppError.js";
 import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/sendResponse.js";
 import { uniqueTransactionId } from "../utils/commonMethod.js";
+import { logAudit } from "../utils/novyaHelpers.js";
 
 // ─── getAccountingDashboard ───────────────────────────────────────────────────
 export const getAccountingDashboard = catchAsync(async (req, res) => {
@@ -223,13 +224,36 @@ export const deleteInvoice = catchAsync(async (req, res) => {
 });
 
 // ─── recordPayment ────────────────────────────────────────────────────────────
+// Cash / manual settlement of an open invoice. Audited: needs a recent sign-in,
+// explicit confirmation, the receipt number and the exact invoice amount.
 export const recordPayment = catchAsync(async (req, res) => {
-  const invoice = await Accounting.findByIdAndUpdate(
-    req.params.id,
+  const { confirm, amount } = req.body || {};
+  const receiptNo = typeof req.body?.receiptNo === "string" ? req.body.receiptNo.trim() : "";
+  if (confirm !== true || !receiptNo || receiptNo.length > 100) {
+    throw new AppError(400, "Confirmation and a receipt number are required to record a payment");
+  }
+  const current = await Accounting.findOne({ _id: req.params.id, owner_id: req.user._id });
+  if (!current) throw new AppError(404, "Invoice not found");
+  if (current.type !== "invoice") throw new AppError(409, "Only invoices can be marked as paid");
+  if (!["pending", "overdue"].includes(current.status)) throw new AppError(409, "This invoice is not open");
+  if (Number(amount) !== current.amount) throw new AppError(400, "The amount must equal the invoice amount");
+
+  const invoice = await Accounting.findOneAndUpdate(
+    { _id: current._id, owner_id: req.user._id, status: { $in: ["pending", "overdue"] } },
     { status: "paid", transaction_date: new Date() },
     { returnDocument: 'after' }
   );
-  if (!invoice) throw new AppError(404, "Invoice not found");
+  if (!invoice) throw new AppError(409, "Invoice already settled");
+  await logAudit(req, {
+    action: "Invoice payment recorded",
+    category: "finance",
+    entityType: "Accounting",
+    entityId: invoice._id,
+    entityName: invoice.transaction_id || "",
+    before: { status: current.status },
+    after: { status: "paid" },
+    meta: { method: "cash", receiptNo, amount: invoice.amount },
+  });
 
   sendResponse(res, {
     statusCode: 200,

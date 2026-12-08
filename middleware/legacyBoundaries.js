@@ -13,8 +13,8 @@ export const legacyEmployeeRecord=catchAsync(async(req,_res,next)=>{
 export const legacyAccounting=catchAsync(async(req,_res,next)=>{
  if(req.user.role!=='business_owner')throw new AppError(403,'Operational finance requires owner scope');
  const id=req.path.split('/')[1];if(/^[a-f\d]{24}$/i.test(id||'')&&!await Accounting.exists({_id:id,owner_id:req.user._id}))throw new AppError(404,'Invoice not found');
- if(req.method!=='GET'){
-  if(req.path.endsWith('/pay'))throw new AppError(409,'Use verified provider or audited cash payment APIs under /business/finance');
+ // PATCH /:id/pay is the audited cash settlement (fresh sign-in, receipt, exact amount); see recordPayment.
+ if(req.method!=='GET'&&!/^\/[a-f\d]{24}\/pay\/?$/i.test(req.path)){
   if(req.body.owner_id&&String(req.body.owner_id)!==String(req.user._id))throw new AppError(403,'Owner cannot be changed');
   if(req.body.customer_id&&!await Customer.exists({_id:req.body.customer_id,owner_id:req.user._id}))throw new AppError(404,'Customer not found');
   if(req.body.status&&req.body.status!=='pending')throw new AppError(409,'Financial settlement state is provider-owned');

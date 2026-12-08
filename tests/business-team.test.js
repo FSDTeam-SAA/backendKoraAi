@@ -70,3 +70,16 @@ test('email adapter acknowledgement is recorded as sent and profile photo stays 
     const photo = await call('get', `/${employeeId}/photo`); assert.equal(photo.status, 200); assert.match(photo.body.data.url, /^data:image\/png;base64,/); assert.equal((await call('get', `/${employeeId}/photo`, undefined, otherToken)).status, 404);
   } finally { nodemailer.createTransport = transport; delete process.env.SMTP_USER; delete process.env.SMTP_PASS; }
 });
+test('team logins are limited by the plan seats once a plan is active', async () => {
+  const { ensurePlanVersion } = await import('../utils/novyaEntitlements.js');
+  const { default: Subscription } = await import('../model/subscription.model.js');
+  const { NvMembership } = await import('../model/novyaMembership.model.js');
+  // Without a plan the seat check does not apply (the subscription gate handles that state).
+  const plan = await ensurePlanVersion('starter'); await Subscription.create({ owner_id: owner._id, org_id: org._id, planVersion_id: plan._id, status: 'active' });
+  const seats = plan.limits.users; let active = await NvMembership.countDocuments({ org_id: org._id, status: 'active' }), n = 0;
+  while (active < seats) { const made = await call('post', '/', { ...form(), email: `seat-${n++}@example.invalid`, sendInvitation: false }); assert.equal(made.status, 200, JSON.stringify(made.body)); active++; }
+  const full = await call('post', '/', { ...form(), email: 'seat-over@example.invalid', sendInvitation: false }); assert.equal(full.status, 402); assert.match(full.body.message, /team logins/);
+  const profileOnly = await call('post', '/', { ...form(), email: 'seat-profile@example.invalid', appAccess: false, sendInvitation: false }); assert.equal(profileOnly.status, 200, JSON.stringify(profileOnly.body));
+  const reenable = await call('patch', `/${employeeId}`, { ...form(), appAccess: true }); assert.equal(reenable.status, 402);
+  await Subscription.deleteMany({ org_id: org._id });
+});

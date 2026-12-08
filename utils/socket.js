@@ -18,7 +18,7 @@ export const initSocket = (io) => {
   ioInstance = io;
   io.use(async(socket,next)=>{
     try{
-      const token=socket.handshake.auth?.token||socket.handshake.headers.authorization?.split(' ')[1];
+      const token=String(socket.handshake.auth?.token||socket.handshake.headers.authorization||'').replace(/^Bearer\s+/i,'').trim();
       const user=await socketIdentity(token);socket.data.userId=String(user._id);socket.data.token=token;next();
     }catch{next(new Error('Authentication required'));}
   });

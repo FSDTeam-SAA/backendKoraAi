@@ -7,6 +7,7 @@ import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/sendResponse.js";
 import { getIO } from "../utils/socket.js";
 import Message from "../model/message.model.js";
+import { isBusinessMember, sameBusiness } from "../utils/businessScope.js";
 
 const ensureValidObjectId = (id, fieldName = "id") => {
   if (!mongoose.Types.ObjectId.isValid(id)) {
@@ -84,6 +85,11 @@ export const openConversation = catchAsync(async (req, res) => {
     const receiver = await User.findById(userId);
 
     if (!receiver) {
+      throw new AppError(httpStatus.NOT_FOUND, "User not found");
+    }
+
+    // Owners and employees may only start chats inside their own business.
+    if ((isBusinessMember(req.user) || isBusinessMember(receiver)) && !sameBusiness(req.user, receiver)) {
       throw new AppError(httpStatus.NOT_FOUND, "User not found");
     }
 

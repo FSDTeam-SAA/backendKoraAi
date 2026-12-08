@@ -35,7 +35,8 @@ router.put("/:id/delete-for-everyone", protect, deleteMessageForEveryone);
 
 
 
-// Group management
+// Group management (every route below requires a signed-in user)
+router.use(protect);
 router.post("/create", upload.single("groupImage"), createGroupChat);
 router.get("/my-groups", getUserGroups);
 router.get("/:chatId/details", getGroupDetails);

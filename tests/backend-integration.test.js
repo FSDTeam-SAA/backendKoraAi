@@ -101,3 +101,20 @@ test('admin overview distinguishes unmeasured service defaults and excludes term
  const ownerChange=await request(app).patch(`/api/v1/novya/management/organizations/${org._id}/members/${ownerMembership._id}`).set('Authorization',`Bearer ${token}`).send({role:'employee',revision:ownerMembership.__v});
  assert.equal(ownerChange.status,403);
 });
+test('legacy invoice payment is an audited cash settlement scoped to the owner',async()=>{
+ const {default:Accounting}=await import('../model/accounting.model.js');const {NvAudit}=await import('../model/novyaSettings.model.js');
+ const inv=await Accounting.create({transaction_id:'TX-PAY-TEST-1',owner_id:owner._id,amount:120,type:'invoice',status:'pending'});
+ const pay=(body,token=ownerToken,id=inv._id)=>request(app).patch('/api/v1/accounting/'+id+'/pay').set('Authorization','Bearer '+token).send(body);
+ assert.equal((await pay({})).status,400);
+ assert.equal((await pay({confirm:true,receiptNo:'R-1',amount:100})).status,400);
+ const stale=jwt.sign({_id:String(owner._id),tokenVersion:0,auth_time:Math.floor(Date.now()/1000)-700},process.env.JWT_ACCESS_SECRET);
+ assert.equal((await pay({confirm:true,receiptNo:'R-1',amount:120},stale)).status,401);
+ const foreign=await User.create({name:'Other payer',email:'other-pay@example.invalid',password:'test-password',role:'business_owner'});
+ const foreignToken=jwt.sign({_id:String(foreign._id),tokenVersion:0,auth_time:Math.floor(Date.now()/1000)},process.env.JWT_ACCESS_SECRET);
+ assert.equal((await pay({confirm:true,receiptNo:'R-1',amount:120},foreignToken)).status,404);
+ const ok=await pay({confirm:true,receiptNo:'R-1',amount:120});assert.equal(ok.status,200,JSON.stringify(ok.body));assert.equal(ok.body.data.status,'paid');
+ assert.equal((await pay({confirm:true,receiptNo:'R-1',amount:120})).status,409);
+ const audit=await NvAudit.findOne({entityId:inv._id,action:'Invoice payment recorded'}).lean();assert.equal(audit?.meta?.receiptNo,'R-1');
+ const other=await Accounting.create({transaction_id:'TX-PAY-TEST-2',owner_id:owner._id,amount:50,type:'invoice',status:'pending'});
+ assert.equal((await request(app).put('/api/v1/accounting/'+other._id).set('Authorization','Bearer '+ownerToken).send({status:'paid'})).status,409);
+});

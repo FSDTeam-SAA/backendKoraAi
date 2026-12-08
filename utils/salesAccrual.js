@@ -67,3 +67,17 @@ export async function commissionSettlementView(accruals) {
         : a;
   });
 }
+
+/**
+ * Paid commission for these partners, counted the same way everywhere (Overview and Commissions):
+ * accruals settled as paid plus older paid earnings that no accrual covers. Counts every record.
+ */
+export async function paidCommissionTotal(partnerIds) {
+  const accruals = await NvSalesAccrual.find({ partner_id: { $in: partnerIds } }).select("amount status evidence").lean();
+  const settled = await commissionSettlementView(accruals);
+  const linked = new Set(accruals.map((a) => a.evidence?.earning_id).filter(Boolean).map(String));
+  const legacy = await Earning.find({ partner_id: { $in: partnerIds }, status: "paid" }).select("_id commission").lean();
+  const total = settled.filter((a) => a.status === "paid").reduce((sum, a) => sum + (Number(a.amount) || 0), 0)
+    + legacy.filter((e) => !linked.has(String(e._id))).reduce((sum, e) => sum + (Number(e.commission) || 0), 0);
+  return Math.round(total * 100) / 100;
+}

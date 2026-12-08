@@ -59,7 +59,7 @@ import {
 } from "../utils/salesOffice.js";
 import { fetchKnowledgeUrl } from "../utils/novyaKnowledgeUrl.js";
 import { searchSalesProspects } from "../utils/salesProspects.js";
-import { commissionSettlementView } from "../utils/salesAccrual.js";
+import { commissionSettlementView, paidCommissionTotal } from "../utils/salesAccrual.js";
 import { sendPersonalWorkEmail } from "../controller/emailProvider.controller.js";
 import { NvMembership } from "../model/novyaMembership.model.js";
 import { sendOwnerInvitation, invitationStatus } from "../utils/ownerInvitation.js";
@@ -256,6 +256,7 @@ r.get(
       tasks,
       territories,
       accruals: await commissionSettlementView(accruals),
+      paidTotal: await paidCommissionTotal(visibleIds(req)),
       payouts,
       activity,
       refreshedAt: new Date(),
@@ -304,9 +305,10 @@ r.post(
   "/prospects/search",
   wrap(async (req, res) => {
     assertId(req.body.territory_id);
+    // Same territories the Lead Generator lists: the team's (for a Team Lead) and delegated ones.
     const territory = await Territory.findOne({
       _id: req.body.territory_id,
-      assigned_partner_id: req.user._id,
+      $or: [{ assigned_partner_id: { $in: req.salesIds } }, { delegated_lead_id: req.user._id }],
       status: "active",
     }).lean();
     if (!territory) throw new AppError(403, "Choose your assigned territory");
@@ -409,9 +411,16 @@ r.post(
       "nextStep",
       "nextActionAt",
       "consentSource",
+      "territory_id",
     ]);
     b.name = text(b.name, "Lead name", 200);
     validDate(b.nextActionAt);
+    // Leads captured from the Lead Generator keep the territory they were found in.
+    if (b.territory_id) {
+      assertId(b.territory_id);
+      if (!(await Territory.exists({ _id: b.territory_id, $or: [{ assigned_partner_id: { $in: req.salesIds } }, { delegated_lead_id: req.user._id }] })))
+        throw new AppError(403, "Choose your assigned territory");
+    }
     if (b.email) {
       b.email = b.email.trim().toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email))
@@ -462,9 +471,18 @@ r.patch(
       "nextStep",
       "nextActionAt",
       "estimatedValue",
+      "consentSource",
     ]);
     if (b.name !== undefined) text(b.name, "Name", 200);
     validDate(b.nextActionAt);
+    // Same email rules as capture: valid format and no second Lead with that email.
+    if (typeof b.email === "string" && b.email.trim()) {
+      b.email = b.email.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email))
+        throw new AppError(400, "Enter a valid email");
+      if (b.email !== l.email && (await Lead.exists({ email: b.email, org_id: null, _id: { $ne: l._id } })))
+        throw new AppError(409, "A Lead with this email already exists");
+    }
     if (req.body.status)
       b.status = validateStage(l.status, req.body.status, req.body);
     if (
@@ -864,7 +882,7 @@ r.get(
         partner_id: { $in: req.salesIds },
       }).lean(),
       org.owner_id
-        ? User.findById(org.owner_id).select("name email phoneNumber invitation").lean()
+        ? User.findById(org.owner_id).select("name email phoneNumber invitation addedBy").lean()
         : null,
     ]);
     const ownerView = owner
@@ -874,6 +892,8 @@ r.get(
           email: owner.email,
           phoneNumber: owner.phoneNumber,
           invitation: invitationStatus(owner),
+          // Only owners this Sales team created can be (re)invited from here.
+          canInvite: req.salesIds.some((x) => id(x) === id(owner.addedBy)),
         }
       : null;
     ok(res, { organization: org, owner: ownerView, leads, contracts, accruals });
@@ -1076,6 +1096,7 @@ r.patch(
       ].includes(b.status)
     )
       throw new AppError(400, "Invalid Task status");
+    if (b.dueDate === "") b.dueDate = null; // clearing the due date
     if (b.status === "deferred" && !b.dueDate)
       throw new AppError(400, "A new due date is required");
     validDate(b.dueDate);
@@ -1190,6 +1211,7 @@ r.get(
       accruals: await commissionSettlementView(accruals),
       payouts,
       legacy: legacy.filter((e) => !linked.has(String(e._id))),
+      paidTotal: await paidCommissionTotal(visibleIds(req)),
       rules,
     });
   }),
@@ -1592,12 +1614,17 @@ r.post(
           const amount = Number(b.amount);
           if (!Number.isFinite(amount) || amount < 0)
             throw new AppError(400, "Invalid offer amount");
+          // Same shape as an offer drafted on the Lead: price, billing cycle and the next version.
+          const latest = await NvLeadOffer.findOne({ lead_id: l._id }).sort({ version: -1 }).session(session);
           const [offer] = await NvLeadOffer.create(
             [
               {
                 lead_id: l._id,
                 title: b.title,
                 amount,
+                price: amount,
+                billingCycle: b.billingCycle || "monthly",
+                version: (latest?.version || 0) + 1,
                 status: "draft",
                 createdBy: req.user._id,
               },
@@ -2007,6 +2034,7 @@ r.patch(
       "startsAt",
       "endsAt",
       "location",
+      "kind",
       "meetingUrl",
     ]);
     validDate(b.startsAt);

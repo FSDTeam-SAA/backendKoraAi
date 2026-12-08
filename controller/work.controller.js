@@ -9,6 +9,10 @@ import AppError from "../errors/AppError.js";
 import sendResponse from "../utils/sendResponse.js";
 import catchAsync from "../utils/catchAsync.js";
 import { createNotifications } from "../utils/notification.service.js";
+import crypto from "node:crypto";
+import { NvMembership } from "../model/novyaMembership.model.js";
+import { NvOrganization } from "../model/novyaOrg.model.js";
+import { timeSnapshot, captureCustomerTime } from "../utils/customerTime.js";
 
 const getTodayDateString = () => {
   return new Date().toISOString().split("T")[0];
@@ -40,9 +44,67 @@ const formatDateOnly = (dateValue) => {
 // ================= ATTENDANCE =================
 
 // 
-export const handleAttendance = catchAsync(async (_req, _res) => {
-  // Old action:"break" toggles cannot be safely retried or mixed with explicit events.
-  throw new AppError(409, "Use the current Time screen to record attendance.");
+// The employee's active business: from the x-organization-id header, or their only membership.
+async function employeeOrganization(req) {
+  const memberships = await NvMembership.find({ user_id: req.user._id, status: "active", role: { $in: ["employee", "manager", "front_desk"] } }).select("org_id").lean();
+  const wanted = req.headers["x-organization-id"];
+  const ids = memberships.map((m) => String(m.org_id)).filter((id) => !wanted || id === String(wanted));
+  const orgs = await NvOrganization.find({ _id: { $in: ids }, status: { $nin: ["suspended", "churned"] } }).select("_id").lean();
+  if (!orgs.length) throw new AppError(403, "No active business membership. Contact your manager.");
+  if (orgs.length > 1) throw new AppError(400, "Select an organization");
+  return orgs[0]._id;
+}
+
+const legacyKinds = {
+  "check-in": "clock_in", check_in: "clock_in", clock_in: "clock_in",
+  "check-out": "clock_out", check_out: "clock_out", clock_out: "clock_out",
+  break_start: "break_start", "start-break": "break_start",
+  break_end: "break_end", "end-break": "break_end",
+};
+
+/**
+ * POST /work/attendance { action: "check-in" | "break" | "check-out" | ... }
+ * Employee app attendance. Each action is recorded as a versioned time event (the same
+ * engine as /business/mobile/time), so the owner dashboard sees it. "break" toggles
+ * based on the current server state, read inside the same request.
+ */
+export const handleAttendance = catchAsync(async (req, res) => {
+  if (req.user.role !== "employee") throw new AppError(httpStatus.FORBIDDEN, "Only employees record attendance");
+  const action = String(req.body?.action || "").trim().toLowerCase();
+  const orgId = await employeeOrganization(req);
+  const before = await timeSnapshot(req.user._id, orgId);
+  const kind = action === "break" ? (before.state === "break" ? "break_end" : "break_start") : legacyKinds[action];
+  if (!kind) throw new AppError(httpStatus.BAD_REQUEST, "Unknown attendance action");
+  if (!before.actions.includes(kind)) {
+    const messages = { clock_in: "You are already checked in", clock_out: "You are not checked in", break_start: "Check in before starting a break", break_end: "You are not on a break" };
+    throw new AppError(httpStatus.CONFLICT, messages[kind] || "Attendance action not allowed now");
+  }
+  const { snapshot } = await captureCustomerTime({
+    userId: req.user._id,
+    orgId,
+    body: { kind, occurredAt: new Date().toISOString(), deviceId: `app-${req.user._id}`, operationId: crypto.randomUUID(), expectedRevision: before.revision },
+  });
+  const row = await Attendance.findOne({ userId: req.user._id, org_id: orgId }).sort({ checkInTime: -1, _id: -1 });
+  const minutes = row?.totalWorkedMinutes || 0;
+  sendResponse(res, {
+    statusCode: httpStatus.OK,
+    success: true,
+    message: { clock_in: "Checked in", clock_out: "Checked out", break_start: "Break started", break_end: "Break ended" }[kind],
+    data: {
+      _id: row?._id,
+      userId: req.user._id,
+      date: row?.date,
+      checkInTime: row?.checkInTime,
+      checkOutTime: row?.checkOutTime,
+      totalWorkedTime: `${Math.floor(minutes / 60)} hour ${minutes % 60} min`,
+      isActiveSession: snapshot.state !== "off",
+      isOnBreak: snapshot.state === "break",
+      state: snapshot.state,
+      createdAt: row?.createdAt,
+      updatedAt: row?.updatedAt,
+      __v: row?.__v ?? 0,
+    },
+  });
 });
 export const getAttendanceData = catchAsync(async (req, res) => {
   const userId = req.user?._id;
@@ -52,10 +114,12 @@ export const getAttendanceData = catchAsync(async (req, res) => {
     throw new AppError(httpStatus.UNAUTHORIZED, "User not authenticated");
   }
 
-  const todayAttendance = await Attendance.findOne({
-    userId,
-    date: today,
-  });
+  // The open shift (if any), otherwise today's record. Shift dates follow the business time
+  // zone, so a UTC "today" alone can miss the current shift around midnight.
+  const todayAttendance =
+    (await Attendance.findOne({ userId, isActiveSession: true })) ||
+    (await Attendance.findOne({ userId, date: today })) ||
+    (await Attendance.findOne({ userId }).sort({ checkInTime: -1, _id: -1 }).then((row) => (row && row.checkInTime && Date.now() - row.checkInTime < 86400000 ? row : null)));
 
   const records = await Attendance.find({ userId });
 
@@ -93,6 +157,7 @@ export const getAttendanceData = catchAsync(async (req, res) => {
       checkOutTime: obj.checkOutTime,
       totalWorkedTime: formatWorkedTime(obj.totalWorkedMinutes || 0),
       isActiveSession: obj.isActiveSession,
+      isOnBreak: Boolean(obj.isOnBreak),
       createdAt: obj.createdAt,
       updatedAt: obj.updatedAt,
       __v: obj.__v,
@@ -109,6 +174,8 @@ export const getAttendanceData = catchAsync(async (req, res) => {
         daysPresent,
         averageDailyHours: Number(avgHours),
       },
+      // The employee's planned shift, as set by the owner (Team > Schedule).
+      shift: await Employee.findOne({ userId }).select("workingHours daysOff").lean().then((e) => e ? { start: e.workingHours?.start || null, end: e.workingHours?.end || null, daysOff: e.daysOff || [] } : null),
     },
   });
 });

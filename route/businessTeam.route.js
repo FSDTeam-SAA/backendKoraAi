@@ -18,10 +18,27 @@ import Leave from '../model/leave.model.js';
 import { NvMembership } from '../model/novyaMembership.model.js';
 import { BusinessTeamProfile as Profile, BusinessTeamFile as File } from '../model/businessTeam.model.js';
 import { logAudit } from '../utils/novyaHelpers.js';
+import { effectiveEntitlements, assertEntitlement } from '../utils/novyaEntitlements.js';
 // Capabilities the Front Desk dashboard needs (desk.operate unlocks it; the rest scope its pages).
 const FRONT_DESK_PERMISSIONS = ['desk.operate', 'calendar.read', 'calendar.write', 'customers.read', 'customers.write', 'office.read', 'office.write', 'finances.read', 'finances.write', 'inbox.read', 'inbox.write'];
 const EMPLOYEE_PERMISSIONS = ['business.read', 'calendar.read', 'tasks.read', 'tasks.write', 'inbox.read', 'inbox.write', 'customers.read'];
 const NEW_EMPLOYEE_PERMISSIONS = ['business.read', 'calendar.read', 'tasks.read', 'inbox.read'];
+// While Front Desk is on, the employee's own grants are kept beside the desk set as `own:<permission>`
+// markers (no permission check matches them), so removing Front Desk restores exactly what they had.
+const OWN = 'own:';
+const ownGrants = membership => {
+  const permissions = membership?.permissions || [], marked = permissions.filter(p => p.startsWith(OWN)).map(p => p.slice(OWN.length));
+  if (membership?.role !== 'front_desk') return permissions.filter(p => EMPLOYEE_PERMISSIONS.includes(p));
+  return marked.length || permissions.includes(`${OWN}none`) ? marked.filter(p => EMPLOYEE_PERMISSIONS.includes(p)) : NEW_EMPLOYEE_PERMISSIONS;
+};
+const withFrontDesk = own => [...new Set([...own, ...FRONT_DESK_PERMISSIONS, ...(own.length ? own.map(p => OWN + p) : [`${OWN}none`])])];
+// Each active team login uses a plan seat (`users`). Without an active plan, subscription checks elsewhere apply.
+async function assertSeatAvailable(tenant) {
+  const { entitlements } = await effectiveEntitlements(tenant.org);
+  if (entitlements.state === 'temporarily_restricted') return;
+  const active = await NvMembership.countDocuments({ org_id: tenant.orgId, status: 'active' });
+  try { assertEntitlement(entitlements, 'users', active + 1); } catch (error) { if (error.statusCode === 402) throw new AppError(402, `Your plan includes ${entitlements.limits.users} team logins and all are in use. Upgrade the plan, add seats, or turn off app access for someone first.`); throw error; }
+}
 const r = express.Router(), days =['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const text = (v, max = 200) => typeof v === 'string' ? v.trim().slice(0, max) : '';
 const validId = id => { if (!mongoose.isValidObjectId(id)) throw new AppError(400, 'Invalid employee identifier'); return id; };
@@ -58,6 +75,7 @@ async function invite(req, employee, profile) {
 r.post('/', requireFreshAuth, catchAsync(async (req, res) => {
   const body = req.body, name = text(`${body.firstName || ''} ${body.lastName || ''}`), email = text(body.email, 254).toLowerCase(), phone = text(body.phoneNumber, 50); if (!name || !email || !phone || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new AppError(400, 'Name, valid email and phone are required');
   if (await User.exists({ email })) throw new AppError(409, 'Email is already registered');
+  if (body.appAccess !== false) await assertSeatAvailable(req.tenant);
   const hours = workingHours(body.workingHours || { start: '09:00', end: '18:00' }), daysOff = dayOffs(body.daysOff || ['sunday']), data = profileData(body, req.tenant), session = await mongoose.startSession(); let employee, profile;
   try { await session.withTransaction(async () => {
     const [user] = await User.create([{ name, email, phoneNumber: phone, password: crypto.randomBytes(32).toString('base64url'), role: 'employee', addedBy: req.user._id, businessOwnerId: req.user._id, verificationInfo: { verified: true }, isBlocked: body.appAccess === false }], { session });
@@ -75,6 +93,7 @@ r.get('/:id', catchAsync(async (req, res) => {
 }));
 r.patch('/:id', requireFreshAuth, catchAsync(async (req, res) => {
   const employee = await employeeFor(req), body = req.body, data = profileData(body, req.tenant), name = text(`${body.firstName || ''} ${body.lastName || ''}`), email = text(body.email, 254).toLowerCase(); if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new AppError(400, 'Name and valid email are required'); if (await User.exists({ email, _id: { $ne: employee.userId._id } })) throw new AppError(409, 'Email is already registered');
+  if (body.appAccess !== false && employee.userId.isBlocked) await assertSeatAvailable(req.tenant);
   const hours = workingHours(body.workingHours), off = dayOffs(body.daysOff), session = await mongoose.startSession();
   try { await session.withTransaction(async () => {
     employee.position = text(body.position) || 'Employee'; employee.workingHours = hours; employee.daysOff = off; employee.koraGoAccess = body.koraGoAccess === true; await employee.save({ session });
@@ -87,14 +106,14 @@ r.post('/:id/invite', requireFreshAuth, catchAsync(async (req, res) => { const e
 r.post('/:id/revoke-sessions', requireFreshAuth, catchAsync(async (req, res) => { const employee = await employeeFor(req); await User.updateOne({ _id: employee.userId._id }, { $inc: { tokenVersion: 1 }, $set: { refreshToken: '' } }); send(res, { revoked: true }); }));
 r.patch('/:id/status', catchAsync(async (req, res) => { const employee = await employeeFor(req); if (!['working', 'on_break', 'on_leave', 'off'].includes(req.body.status)) throw new AppError(400, 'Invalid employee status'); employee.status = req.body.status; await employee.save(); send(res, employee); }));
 r.post('/:id/notes', catchAsync(async (req, res) => { const employee = await employeeFor(req), body = text(req.body.body, 5000); if (!body) throw new AppError(400, 'Note is required'); send(res, await Profile.findOneAndUpdate({ employee_id: employee._id, org_id: req.tenant.orgId }, { $push: { notes: { body, author: req.user._id, at: new Date() } } }, { upsert: true, returnDocument: 'after' })); }));
-r.patch('/:id/permissions', requireFreshAuth, catchAsync(async (req, res) => { const employee = await employeeFor(req), allowed = ['business.read', 'calendar.read', 'tasks.read', 'tasks.write', 'inbox.read', 'inbox.write', 'customers.read']; if (!Array.isArray(req.body.permissions) || req.body.permissions.some(value => !allowed.includes(value))) throw new AppError(400, 'Unsupported employee permission'); const current = await NvMembership.findOne({ org_id: req.tenant.orgId, user_id: employee.userId._id }).lean(), desk = current?.role === 'front_desk'; const permissions = [...new Set([...req.body.permissions, ...(desk ? FRONT_DESK_PERMISSIONS : [])])]; send(res, await NvMembership.findOneAndUpdate({ org_id: req.tenant.orgId, user_id: employee.userId._id }, { $set: { permissions, role: desk ? 'front_desk' : 'employee', status: employee.userId.isBlocked ? 'revoked' : 'active' } }, { upsert: true, returnDocument: 'after' })); }));
+r.patch('/:id/permissions', requireFreshAuth, catchAsync(async (req, res) => { const employee = await employeeFor(req), allowed = ['business.read', 'calendar.read', 'tasks.read', 'tasks.write', 'inbox.read', 'inbox.write', 'customers.read']; if (!Array.isArray(req.body.permissions) || req.body.permissions.some(value => !allowed.includes(value))) throw new AppError(400, 'Unsupported employee permission'); const current = await NvMembership.findOne({ org_id: req.tenant.orgId, user_id: employee.userId._id }).lean(), desk = current?.role === 'front_desk'; const permissions = desk ? withFrontDesk([...new Set(req.body.permissions)]) : [...new Set(req.body.permissions)]; send(res, await NvMembership.findOneAndUpdate({ org_id: req.tenant.orgId, user_id: employee.userId._id }, { $set: { permissions, role: desk ? 'front_desk' : 'employee', status: employee.userId.isBlocked ? 'revoked' : 'active' } }, { upsert: true, returnDocument: 'after' })); }));
 // Front Desk access: the employee signs in to the Front Desk dashboard with their own login.
 r.patch('/:id/front-desk', requireFreshAuth, catchAsync(async (req, res) => {
   if (typeof req.body.enabled !== 'boolean') throw new AppError(400, 'enabled must be true or false');
   const employee = await employeeFor(req); if (employee.userId.isBlocked && req.body.enabled) throw new AppError(409, 'Enable employee access before granting Front Desk');
-  const current = await NvMembership.findOne({ org_id: req.tenant.orgId, user_id: employee.userId._id }).lean(), base = (current?.permissions || []).filter(p => EMPLOYEE_PERMISSIONS.includes(p));
-  // Granting adds the desk set; removing falls back to the standard new-employee access.
-  const permissions = req.body.enabled ? [...new Set([...base, ...FRONT_DESK_PERMISSIONS])] : NEW_EMPLOYEE_PERMISSIONS;
+  const current = await NvMembership.findOne({ org_id: req.tenant.orgId, user_id: employee.userId._id }).lean(), own = current ? ownGrants(current) : NEW_EMPLOYEE_PERMISSIONS;
+  // Granting adds the desk set and remembers the employee's own grants; removing restores them.
+  const permissions = req.body.enabled ? withFrontDesk(own) : own;
   const membership = await NvMembership.findOneAndUpdate({ org_id: req.tenant.orgId, user_id: employee.userId._id }, { $set: { permissions, role: req.body.enabled ? 'front_desk' : 'employee', status: employee.userId.isBlocked ? 'revoked' : 'active' } }, { upsert: true, returnDocument: 'after' });
   if (!req.body.enabled) await User.updateOne({ _id: employee.userId._id }, { $inc: { tokenVersion: 1 } });
   await logAudit(req, { action: req.body.enabled ? 'Front Desk access granted' : 'Front Desk access removed', category: 'access', entityType: 'NvMembership', entityId: membership._id });

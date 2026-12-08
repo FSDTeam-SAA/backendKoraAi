@@ -154,6 +154,51 @@ test("Admin quick-create of a Business Owner never returns the password hash", a
   assert.equal((await login("direct-owner@flows.example.invalid")).role, "business_owner");
 });
 
+test("Legacy /admin/users actions cannot promote, edit or delete staff accounts", async () => {
+  const owner = await api("post", "/admin/users", adminToken, { name: "Legacy Target", email: "legacy-target@flows.example.invalid", password: PASSWORD, phoneNumber: "+490000001" });
+  expectOk(owner, 201);
+  const ownerId = String(owner.body.data._id);
+  const admin = await mongoose.model("User").findOne({ email: "admin@flows.example.invalid" }).lean();
+  // Raw role switches are retired, so nobody can be promoted to admin this way.
+  assert.equal((await api("patch", `/admin/users/${ownerId}/role`, adminToken, { role: "admin" })).status, 410);
+  assert.equal((await mongoose.model("User").findById(ownerId).lean()).role, "business_owner");
+  // Staff (and your own) accounts are not editable, suspendable or deletable here.
+  assert.equal((await api("put", `/admin/users/${admin._id}`, adminToken, { email: "taken-over@flows.example.invalid" })).status, 403);
+  assert.equal((await api("patch", `/admin/users/${admin._id}/suspend`, adminToken)).status, 403);
+  assert.equal((await api("delete", `/admin/users/${admin._id}`, adminToken)).status, 403);
+  // Customer-facing accounts can still be managed by a full administrator.
+  expectOk(await api("put", `/admin/users/${ownerId}`, adminToken, { name: "Legacy Target Renamed" }));
+  expectOk(await api("delete", `/admin/users/${ownerId}`, adminToken));
+});
+
+test("Organization setup lists only business owners without an organization", async () => {
+  const list = await api("get", "/novya/management/users?role=business_owner&withoutOrganization=true&limit=200", adminToken);
+  expectOk(list);
+  const emails = list.body.data.map((u) => u.email);
+  assert.ok(emails.includes("direct-owner@flows.example.invalid"));
+  assert.ok(!emails.includes("admin-owner@flows.example.invalid"));
+});
+
+test("Roles in use and system roles cannot be deleted; an unused custom role can", async () => {
+  const blocked = await api("delete", `/novya/team/roles/${hrRole._id}`, adminToken); assert.equal(blocked.status, 409, JSON.stringify(blocked.body));
+  const custom = await api("post", "/novya/team/roles", adminToken, { name: "Temporary reviewers", permissions: ["team.read"] });
+  expectOk(custom, 201);
+  expectOk(await api("delete", `/novya/team/roles/${custom.body.data._id}`, adminToken));
+});
+
+test("Partner requests reach the admin, who can move them through review to resolved", async () => {
+  const { NvSalesRequest } = await import("../model/salesExperience.model.js");
+  const partner = await mongoose.model("User").create({ name: "Request Partner", email: "request-partner@flows.example.invalid", password: PASSWORD, role: "sale_partner" });
+  const row = await NvSalesRequest.create({ owner_id: partner._id, kind: "commission", title: "Commission for March looks low" });
+  const list = await api("get", "/novya/sales/partner-requests?status=open", adminToken);
+  expectOk(list);
+  assert.ok(list.body.data.some((r) => String(r._id) === String(row._id) && r.owner_id.name === "Request Partner"));
+  assert.equal((await api("patch", `/novya/sales/partner-requests/${row._id}`, adminToken, { status: "open" })).status, 400);
+  const resolved = await api("patch", `/novya/sales/partner-requests/${row._id}`, adminToken, { status: "resolved" });
+  expectOk(resolved);
+  assert.equal((await NvSalesRequest.findById(row._id).lean()).status, "resolved");
+});
+
 test("Admin invites HR staff; the member activates and signs in with staffRole hr", async () => {
   const invite = await api("post", "/novya/team/members/invite", adminToken, {
     name: "Hannah HR",
@@ -190,6 +235,26 @@ test("Admin invites a Sales Partner; the partner activates and the Sales dashboa
   expectOk(activated);
   salesPartnerToken = (await login("sales@flows.example.invalid")).accessToken;
   const context = await api("get", "/sales-experience/context", salesPartnerToken);
+  expectOk(context);
+  assert.equal(context.body.data.role, "sales_partner");
+});
+
+test("An invited Sales Partner who uses Forgot password before activating is activated by the reset", async () => {
+  const invite = await api("post", "/novya/team/members/invite", adminToken, { name: "Forgetful Partner", email: "forgetful@flows.example.invalid", role_id: String(salesRole._id) });
+  expectOk(invite, 201);
+  expectOk(await api("post", "/auth/forget-password", null, { email: "forgetful@flows.example.invalid" }));
+  await setPassword("forgetful@flows.example.invalid");
+  const token = (await login("forgetful@flows.example.invalid")).accessToken;
+  const context = await api("get", "/sales-experience/context", token);
+  expectOk(context);
+  assert.equal(context.body.data.role, "sales_partner");
+});
+
+test("A partner added through the old add-sales-partner endpoint can sign in to the Sales dashboard", async () => {
+  const added = await api("post", "/auth/add-sales-partner", adminToken, { name: "Legacy Partner", email: "legacy-partner@flows.example.invalid", password: PASSWORD, confirmPassword: PASSWORD, phoneNumber: "+490000002" });
+  expectOk(added, 201);
+  const token = (await login("legacy-partner@flows.example.invalid")).accessToken;
+  const context = await api("get", "/sales-experience/context", token);
   expectOk(context);
   assert.equal(context.body.data.role, "sales_partner");
 });
@@ -308,11 +373,14 @@ test("Business Owner adds an Employee, grants Front Desk, and both dashboards ac
   expectOk(perms);
   assert.equal(perms.body.data.role, "front_desk");
   assert.ok(perms.body.data.permissions.includes("desk.operate"));
+  assert.ok(perms.body.data.permissions.includes("calendar.write"));
 
   const revoke = await api("patch", `/business/team/${employeeId}/front-desk`, owner.accessToken, { enabled: false });
   expectOk(revoke);
   assert.equal(revoke.body.data.role, "employee");
   assert.ok(!revoke.body.data.permissions.includes("desk.operate"));
+  // The employee keeps exactly the grants the owner gave them, not the desk set or a reset default.
+  assert.deepEqual([...revoke.body.data.permissions].sort(), ["business.read", "tasks.read"]);
   // Removing access ends existing sessions; a fresh login no longer sees the desk.
   employee = await login("emma@spa.example.invalid");
   desk = await api("get", "/front-desk/memberships", employee.accessToken);
