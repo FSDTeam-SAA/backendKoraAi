@@ -7,9 +7,14 @@ import { NvSettings, NvApiKey, NvWebhook, NvIntegration, NvPrivacyRequest, NvAud
 import { NvConversation } from "../model/novyaKora.model.js";
 
 import { mergeSettings, validateSettings } from "../utils/novyaSettings.js";
+import { newId } from "../utils/pg/ids.js";
 
 const SECTIONS = ["general", "company", "branding", "security", "notifications", "kora", "data", "advanced"];
 const getDoc = async () => (await NvSettings.findOne({ key: "global" })) || (await NvSettings.create({ key: "global" }));
+// Nested arrays saved before a field existed come back missing; the bridge also gives them no sub-document helpers.
+const list = (owner, key) => (Array.isArray(owner[key]) ? owner[key] : (owner[key] = []));
+const sub = (arr, id) => arr.find((x) => x && String(x._id) === String(id)) ?? null;
+const drop = (arr, el) => arr.splice(arr.indexOf(el), 1);
 
 export const getSettings = catchAsync(async (req, res) => ok(res, await getDoc(), "Settings"));
 export const getSection = catchAsync(async (req, res) => {
@@ -51,24 +56,24 @@ export const resetSection = catchAsync(async (req, res) => {
 
 // ═════════ Kora & AI defaults — model routes and budgets ═════════
 export const koraRouting = catchAsync(async (req, res) => {
-  const d = await getDoc(); const k = d.kora;
+  const d = await getDoc(); const k = d.kora; const routes = list(k, "modelRoutes"); k.policies ??= {};
   const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
   const usedMsgs = await NvConversation.aggregate([{ $match: { updatedAt: { $gte: monthStart } } }, { $project: { n: { $size: "$messages" } } }, { $group: { _id: null, n: { $sum: "$n" } } }]);
   const spent = Number(k.monthlyBudgetUsedEur ?? 0) || (usedMsgs[0]?.n || 0) * (k.policies.perRequestBudgetEur ? Math.min(k.policies.perRequestBudgetEur, 0.02) : 0.01); // estimate until provider usage is wired in
-  ok(res, { routes: k.modelRoutes, policies: k.policies, budget: { monthlyEur: k.monthlyBudgetEur, estimatedUsedEur: Math.round(spent * 100) / 100, usedPct: k.monthlyBudgetEur ? Math.round((spent / k.monthlyBudgetEur) * 100) : 0, estimate: true }, warnings: [...(k.modelRoutes.some((r) => r.status !== "healthy") ? ["A model route is degraded or restricted"] : []), ...(spent / (k.monthlyBudgetEur || 1) > 0.8 ? ["Budget above 80%"] : [])] }, "Model routing & budgets");
+  ok(res, { routes, policies: k.policies, budget: { monthlyEur: k.monthlyBudgetEur, estimatedUsedEur: Math.round(spent * 100) / 100, usedPct: k.monthlyBudgetEur ? Math.round((spent / k.monthlyBudgetEur) * 100) : 0, estimate: true }, warnings: [...(routes.some((r) => r.status !== "healthy") ? ["A model route is degraded or restricted"] : []), ...(spent / (k.monthlyBudgetEur || 1) > 0.8 ? ["Budget above 80%"] : [])] }, "Model routing & budgets");
 });
 export const addRoute = catchAsync(async (req, res) => {
   const { workload, route, model } = req.body;
   if (!workload || !route) throw new AppError(400, "workload and route are required");
   const d = await getDoc();
-  d.kora.modelRoutes.push({ workload, route, model, region: req.body.region || "EU", status: req.body.status || "healthy", fallbackModel: req.body.fallbackModel });
+  list(d.kora, "modelRoutes").push({ _id: newId(), workload, route, model, region: req.body.region || "EU", status: req.body.status || "healthy", fallbackModel: req.body.fallbackModel });
   await d.save();
   await logAudit(req, { action: "Model route added", category: "ai", entityType: "NvSettings", entityName: workload, after: req.body });
   created(res, d.kora.modelRoutes, "Route added");
 });
 export const updateRoute = catchAsync(async (req, res) => {
   const d = await getDoc();
-  const r = d.kora.modelRoutes.id(req.params.routeId);
+  const r = sub(list(d.kora, "modelRoutes"), req.params.routeId);
   if (!r) throw new AppError(404, "Route not found");
   Object.assign(r, req.body); await d.save();
   await logAudit(req, { action: "Model route updated", category: "ai", entityType: "NvSettings", entityName: r.workload, after: req.body });
@@ -76,9 +81,9 @@ export const updateRoute = catchAsync(async (req, res) => {
 });
 export const deleteRoute = catchAsync(async (req, res) => {
   const d = await getDoc();
-  const r = d.kora.modelRoutes.id(req.params.routeId);
+  const r = sub(list(d.kora, "modelRoutes"), req.params.routeId);
   if (!r) throw new AppError(404, "Route not found");
-  r.deleteOne(); await d.save(); ok(res, d.kora.modelRoutes, "Route removed");
+  drop(d.kora.modelRoutes, r); await d.save(); ok(res, d.kora.modelRoutes, "Route removed");
 });
 
 // ═════════ Branding domains ═════════
@@ -86,15 +91,15 @@ export const addBrandDomain = catchAsync(async (req, res) => {
   const domain = String(req.body.domain || "").toLowerCase().trim();
   if (!/^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)) throw new AppError(400, "Invalid domain");
   const d = await getDoc();
-  if (d.branding.domains.some((x) => x.domain === domain)) throw new AppError(409, "Domain already added");
+  if (list(d.branding, "domains").some((x) => x.domain === domain)) throw new AppError(409, "Domain already added");
   const token = `novya-verify-${crypto_.randomToken(12)}`;
-  d.branding.domains.push({ domain, verified: false, verificationToken: token, dnsRecords: [{ type: "TXT", host: `_novya.${domain}`, value: token }] });
+  d.branding.domains.push({ _id: newId(), domain, verified: false, verificationToken: token, dnsRecords: [{ type: "TXT", host: `_novya.${domain}`, value: token }] });
   await d.save();
   created(res, d.branding.domains.at(-1), "Domain added — add the TXT record, then verify");
 });
 export const verifyBrandDomain = catchAsync(async (req, res) => {
   const d = await getDoc();
-  const dm = d.branding.domains.id(req.params.domainId);
+  const dm = sub(list(d.branding, "domains"), req.params.domainId);
   if (!dm) throw new AppError(404, "Domain not found");
   const { resolveTxt } = await import("dns/promises");
   let good = false;
@@ -103,7 +108,7 @@ export const verifyBrandDomain = catchAsync(async (req, res) => {
   await d.save();
   ok(res, dm, good ? "Domain verified" : "TXT record not found yet");
 });
-export const removeBrandDomain = catchAsync(async (req, res) => { const d = await getDoc(); const dm = d.branding.domains.id(req.params.domainId); if (!dm) throw new AppError(404, "Domain not found"); dm.deleteOne(); await d.save(); ok(res, d.branding.domains, "Domain removed"); });
+export const removeBrandDomain = catchAsync(async (req, res) => { const d = await getDoc(); const dm = sub(list(d.branding, "domains"), req.params.domainId); if (!dm) throw new AppError(404, "Domain not found"); drop(d.branding.domains, dm); await d.save(); ok(res, d.branding.domains, "Domain removed"); });
 
 // ═════════ API keys (hash only; shown once) ═════════
 export const apiKeyList = catchAsync(async (req, res) => { const { data, meta } = await paginate(NvApiKey, req.query.status ? { status: req.query.status } : {}, req.query); ok(res, data, "API keys", { meta }); });
@@ -210,5 +215,5 @@ export const auditExport = catchAsync(async (req, res) => {
 export const complianceOverview = catchAsync(async (req, res) => {
   const d = await getDoc();
   const [byCat, openPrivacy, overduePrivacy, keys] = await Promise.all([NvAudit.aggregate([{ $match: { createdAt: { $gte: daysAgo(30) } } }, { $group: { _id: "$category", n: { $sum: 1 } } }]), NvPrivacyRequest.countDocuments({ status: { $in: ["received", "in_progress"] } }), NvPrivacyRequest.countDocuments({ status: { $in: ["received", "in_progress"] }, dueAt: { $lt: new Date() } }), NvApiKey.countDocuments({ status: "active" })]);
-  ok(res, { auditEvents30d: byCat, privacy: { open: openPrivacy, overdue: overduePrivacy }, controls: { mfaRequired: d.security.mfaRequired, ipAllowlist: d.security.ipAllowlist.length > 0, providerLogging: d.kora.policies.providerLogging, euOnlySensitive: d.kora.policies.sensitiveDataEuOnly, activeApiKeys: keys } }, "Compliance overview");
+  ok(res, { auditEvents30d: byCat, privacy: { open: openPrivacy, overdue: overduePrivacy }, controls: { mfaRequired: d.security.mfaRequired, ipAllowlist: (d.security?.ipAllowlist?.length ?? 0) > 0, providerLogging: d.kora?.policies?.providerLogging, euOnlySensitive: d.kora?.policies?.sensitiveDataEuOnly, activeApiKeys: keys } }, "Compliance overview");
 });

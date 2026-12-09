@@ -107,9 +107,7 @@ export const openConversation = catchAsync(async (req, res) => {
       });
 
     if (!chat) {
-      const unreadMap = new Map();
-      unreadMap.set(req.user._id.toString(), 0);
-      unreadMap.set(userId.toString(), 0);
+      const unreadMap = { [req.user._id.toString()]: 0, [userId.toString()]: 0 };
 
       chat = await Chat.create({
         type: "direct",

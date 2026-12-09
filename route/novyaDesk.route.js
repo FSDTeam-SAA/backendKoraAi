@@ -2,7 +2,7 @@ import express from 'express';import catchAsync from '../utils/catchAsync.js';im
 import {resolveTenant} from '../utils/novyaTenancy.js';
 import {NvDeskShift,NvBusinessTask} from '../model/novyaBusiness.model.js';
 import {logAudit} from '../utils/novyaHelpers.js';
-import {deskLocation,deskLocationScope} from '../utils/frontDeskScope.js';
+import {deskLocation,deskLocationScope,deskLocations} from '../utils/frontDeskScope.js';
 import {requireFreshAuth} from '../middleware/freshAuth.js';
 const r=express.Router();
 r.use(catchAsync(async(req,_res,next)=>{req.tenant=await resolveTenant(req,'desk.operate');if(!req.tenant.owner&&!['front_desk','manager'].includes(req.tenant.membership?.role))throw new AppError(403,'Front Desk membership required');next();}));
@@ -16,7 +16,7 @@ r.post('/shifts/:id/lock',catchAsync(async(req,res)=>{const shift=await NvDeskSh
 r.post('/shifts/:id/unlock',requireFreshAuth,catchAsync(async(req,res)=>{const shift=await NvDeskShift.findOne({_id:req.params.id,org_id:req.tenant.orgId,operator_id:req.user._id,status:'active'});if(!shift)throw new AppError(404,'Your active shift not found');deskLocation(req.tenant,shift.location_id);shift.lockedAt=null;await shift.save();res.json({success:true,data:shift});}));
 r.post('/shifts',requireFreshAuth,catchAsync(async(req,res)=>{
  const{location_id,deviceId}=req.body,t=req.tenant;
- if(!deviceId||!t.org.locations.some(l=>String(l._id)===location_id)||(t.locationIds.length&&!t.locationIds.includes(location_id)))throw new AppError(403,'Station location not granted');
+ if(!deviceId||!deskLocations(t.org).some(l=>String(l._id)===location_id)||(t.locationIds.length&&!t.locationIds.includes(location_id)))throw new AppError(403,'Station location not granted');
  if(typeof deviceId!=='string'||deviceId.length>120)throw new AppError(400,'Valid device identifier required');
  if(await NvDeskShift.exists({org_id:t.orgId,$or:[{deviceId},{operator_id:req.user._id}],status:{$in:['active','prepared','ready']}}))throw new AppError(409,'Close the active station session first');
  const s=await NvDeskShift.create({org_id:t.orgId,location_id,deviceId,operator_id:req.user._id});await logAudit(req,{action:'Front Desk shift started',category:'access',entityType:'NvDeskShift',entityId:s._id});res.status(201).json({success:true,data:s});

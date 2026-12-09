@@ -25,5 +25,7 @@ export async function resolveTenant(req,permission='business.read'){
 export async function customerScope(req,write=false){
  if(req.user.role==='business_owner'&&!req.headers?.['x-organization-id'])return {owner_id:req.user._id};
  const tenant=await resolveTenant(req,write?'customers.write':'customers.read');
+ // Front Desk sees a reduced, location-scoped customer projection without the finance ledger; it must not bypass it here.
+ if(tenant.membership?.role==='front_desk')throw new AppError(403,'Front Desk works with customers through the Front Desk dashboard');
  return {owner_id:tenant.ownerId,org_id:tenant.orgId};
 }
