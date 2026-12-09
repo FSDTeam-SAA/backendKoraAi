@@ -9,6 +9,7 @@ import sendResponse from "../utils/sendResponse.js";
 import { uploadOnCloudinary } from "../utils/commonMethod.js";
 import { getIO } from "../utils/socket.js";
 import { mirrorChatToInbox } from "../utils/messageBridge.js";
+import { unreadOf, unreadFor } from "../utils/unreadCount.js";
 import {
   createNotifications,
   emitNotificationUnreadCount,
@@ -151,15 +152,15 @@ export const sendMessage = catchAsync(async (req, res) => {
     isReadBy: [req.user._id],
   });
 
-  const unreadCount = new Map(chat.unreadCount || {});
+  const unreadCount = unreadOf(chat);
 
   chat.participants.forEach((participant) => {
     const participantId = participant.toString();
 
     if (participantId === req.user._id.toString()) {
-      unreadCount.set(participantId, 0);
+      unreadCount[participantId] = 0;
     } else {
-      unreadCount.set(participantId, (unreadCount.get(participantId) || 0) + 1);
+      unreadCount[participantId] = (unreadCount[participantId] || 0) + 1;
     }
   });
 
@@ -253,8 +254,8 @@ export const markMessagesAsRead = catchAsync(async (req, res) => {
     }
   );
 
-  const unreadCount = new Map(chat.unreadCount || {});
-  unreadCount.set(req.user._id.toString(), 0);
+  const unreadCount = unreadOf(chat);
+  unreadCount[req.user._id.toString()] = 0;
 
   chat.unreadCount = unreadCount;
   await chat.save();
@@ -524,7 +525,7 @@ export const createGroupChat = catchAsync(async (req, res) => {
     participants: allParticipants,
     admins: [req.user._id], // Creator becomes admin
     createdBy: req.user._id,
-    unreadCount: new Map(),
+    unreadCount: {},
     settings: {
       allowMessagesFromNonAdmins: true,
       allowAddMembers: true
@@ -638,9 +639,11 @@ export const addGroupMembers = catchAsync(async (req, res) => {
   chat.participants.push(...newMembers);
   
   // Initialize unread count for new members
+  const unread = unreadOf(chat);
   newMembers.forEach(memberId => {
-    chat.unreadCount.set(memberId.toString(), 0);
+    unread[memberId.toString()] = 0;
   });
+  chat.unreadCount = unread;
 
   await chat.save();
 
@@ -763,7 +766,7 @@ export const removeGroupMember = catchAsync(async (req, res) => {
   // Remove member
   chat.participants = chat.participants.filter(p => p.toString() !== memberId);
   chat.admins = chat.admins.filter(admin => admin.toString() !== memberId);
-  chat.unreadCount.delete(memberId);
+  const unread = unreadOf(chat); delete unread[String(memberId)]; chat.unreadCount = unread;
   
   await chat.save();
 
@@ -876,7 +879,7 @@ export const leaveGroup = catchAsync(async (req, res) => {
   // Remove user from participants and admins
   chat.participants = chat.participants.filter(p => p.toString() !== req.user._id.toString());
   chat.admins = chat.admins.filter(admin => admin.toString() !== req.user._id.toString());
-  chat.unreadCount.delete(req.user._id.toString());
+  const unread = unreadOf(chat); delete unread[req.user._id.toString()]; chat.unreadCount = unread;
   
   await chat.save();
 
@@ -1208,7 +1211,7 @@ export const getUserGroups = catchAsync(async (req, res) => {
   // Get unread counts for each group
   const groupsWithUnread = groups.map(group => {
     const groupObj = group.toObject();
-    groupObj.unreadCountForUser = group.unreadCount?.get(req.user._id.toString()) || 0;
+    groupObj.unreadCountForUser = unreadFor(group, req.user._id);
     return groupObj;
   });
 

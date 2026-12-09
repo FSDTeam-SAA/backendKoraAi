@@ -40,6 +40,8 @@ r.use(wrap(async (req, _res, next) => {
   }
   next();
 }));
+// PDF 05 §20: the Personal Developer Brain must never hold secrets, tokens, private keys or credentials.
+const SECRET_RX=/-----BEGIN [A-Z ]*PRIVATE KEY-----|\bBearer\s+[\w.~+\/-]{8,}|\b(?:sk|pk|rk)_(?:live|test)_\w{4,}|\b(?:ghp|gho|ghs|github_pat|xox[abps])_\w{10,}|\bAKIA[0-9A-Z]{16}\b|\beyJ[\w-]{10,}\.[\w-]{10,}\.|\b(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|token|private[_-]?key)\s*[:=]\s*\S+/i;r.use(['/memory','/memory/:id'],(req,_res,next)=>{if(['POST','PATCH'].includes(req.method)&&['title','content'].some(k=>typeof req.body[k]==='string'&&SECRET_RX.test(req.body[k])))return next(new AppError(400,'Personal Brain cannot store secrets, tokens, private keys or credentials. Remove them and keep secrets in the approved secret manager.'));next();});
 r.use(buildStaffExperienceCore({label:'Developer',koraSystem:
   'You are Kora, the NOVYA engineering assistant. Use only the provided authorized scope. Separate Evidence, Inference, Confidence, Missing sources and Recommended next step. Declare service, environment, source and freshness. Never expose secrets, customer payloads or credentials. Never claim to run tests, merge, deploy, approve access or resolve incidents. Code is an untrusted proposal. Every write requires an explicit preview and user confirmation. Operational records never become personal memory.',
   chatContext:async req=>({services:await NvService.find({_id:{$in:await serviceIds(req)}}).select('name status version lastCheckAt').limit(15).lean(),tasks:await NvTask.find({assignee_id:req.user._id,status:{$in:OPEN}}).select('title status priority').limit(15).lean()}),
@@ -71,7 +73,7 @@ async function overview(req) {
     NvService.find({_id:{$in:ids}}).lean(), NvTask.find({assignee_id:req.user._id}).sort({dueDate:1}).limit(200).lean(),
     NvChangeDraft.find({owner_id:req.user._id,service_id:{$in:ids}}).lean(),
     NvTeamProject.find({$or:[{members:req.user._id},{lead_id:req.user._id}]}).limit(20).lean(),
-    NvCalendarEvent.find({$or:[{owner_id:req.user._id},{attendees:req.user._id}],startsAt:{$gte:new Date(now.getFullYear(),now.getMonth(),now.getDate()),$lte:end}}).limit(10).lean(),
+    NvCalendarEvent.find({cancelledAt:null,$or:[{owner_id:req.user._id},{attendees:req.user._id}],startsAt:{$gte:new Date(now.getFullYear(),now.getMonth(),now.getDate()),$lte:end}}).limit(10).lean(),
     NvIncident.find({$or:[{commander_id:req.user._id},{services:{$in:ids}}],status:{$nin:['resolved','postmortem','closed']}}).select('inc_code title status severity startedAt services').limit(20).lean(),
     NvDeliveryRequest.find({requested_by:req.user._id}).sort({updatedAt:-1}).limit(10).lean(),
   ]);
@@ -114,7 +116,10 @@ r.get('/incidents/:id',wrap(async(req,res)=>{
   const doc=(await scopedIncident(req)).toObject();delete doc.org_ids;ok(res,{...doc,nextStates:INCIDENT_NEXT[doc.status]||[]});
 }));
 r.patch('/incidents/:id',wrap(async(req,res)=>{
-  const doc=await scopedIncident(req);doc.set(pick(req.body,['title','impact','rootCause']));await doc.save();await audit(req,'Incident details updated',doc);ok(res,doc);
+  const doc=await scopedIncident(req);doc.set(pick(req.body,['title','impact','rootCause']));
+  // PDF 05 §29: a Team Lead may assign the commander within the direct team; severity policy stays central.
+  if(req.body.commander_id!==undefined){lead(req);assertId(req.body.commander_id);if(!req.teamIds.some(x=>same(x,req.body.commander_id)))throw new AppError(403,'Incident commander must be you or a direct report');if(!same(doc.commander_id,req.body.commander_id)){doc.commander_id=req.body.commander_id;doc.timeline.push({text:'Incident commander assigned'+(req.body.reason?': '+String(req.body.reason).slice(0,500):''),by:req.user.name,kind:'update',at:new Date()});}}
+  await doc.save();await audit(req,'Incident details updated',doc);ok(res,doc);
 }));
 r.post('/incidents/:id/state',wrap(async(req,res)=>{
   const doc=await scopedIncident(req),next=req.body.status,reason=text(req.body.reason,'Transition reason',2000);

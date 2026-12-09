@@ -25,12 +25,14 @@ export const approvalOverview = catchAsync(async (req, res) => {
   const [byPriority, byType, recent, decided, todayCount] = await Promise.all([
     NvApproval.aggregate([{ $match: { status: "pending" } }, { $group: { _id: "$priority", n: { $sum: 1 } } }]),
     NvApproval.aggregate([{ $match: { status: "pending" } }, { $group: { _id: "$type", n: { $sum: 1 } } }]),
-    NvApproval.find({ status: { $ne: "pending" } }).sort({ "decision.at": -1 }).limit(5).lean(),
+    // decision.at lives inside a JSON column that Postgres cannot sort on: take the latest updated, order in JS
+    NvApproval.find({ status: { $ne: "pending" } }).sort({ updatedAt: -1 }).limit(50).lean()
+      .then((rows) => rows.sort((a, b) => new Date(b.decision?.at || b.updatedAt) - new Date(a.decision?.at || a.updatedAt)).slice(0, 5)),
     NvApproval.find({ "decision.at": { $gte: daysAgo(30) } }).select("status decision.at createdAt").lean(),
     NvApproval.countDocuments({ createdAt: { $gte: new Date(new Date().setHours(0, 0, 0, 0)) } }),
   ]);
   const approved = decided.filter((d) => ["approved", "executed"].includes(d.status)).length;
-  const avgMs = decided.length ? decided.reduce((s, d) => s + (new Date(d.decision.at) - new Date(d.createdAt)), 0) / decided.length : 0;
+  const avgMs = decided.length ? decided.reduce((s, d) => s + (new Date(d.decision?.at) - new Date(d.createdAt)), 0) / decided.length : 0;
   ok(res, { byPriority, byType, recent, approvalRatePct: decided.length ? Math.round((approved / decided.length) * 1000) / 10 : 0, avgResponseHours: decided.length ? Math.round((avgMs / 3600000) * 10) / 10 : null, requestsToday: todayCount }, "Approval overview");
 });
 

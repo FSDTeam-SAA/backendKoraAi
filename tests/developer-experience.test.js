@@ -146,3 +146,15 @@ test('engineering action proposals use canonical independent approval and cancel
  assert.equal((await post('/actions/'+proposal.body.data._id+'/cancel')).status,200);
  assert.equal((await NvApproval.findById(approval._id)).status,'cancelled');
 });
+test('personal brain refuses secrets, tokens and credentials',async()=>{
+ assert.equal((await post('/memory',{title:'Deploy key',content:'password=hunter2'})).status,400);
+ assert.equal((await post('/memory',{title:'Token',content:'Bearer abcdefghijklmnop'})).status,400);
+ const ok=await post('/memory',{title:'Review style',content:'Prefers short diffs with tests first'});assert.equal(ok.status,200);
+ assert.equal((await call('patch','/memory/'+ok.body.data._id,{content:'api_key: AKIAABCDEFGHIJKLMNOP'})).status,400);
+});
+test('team lead assigns an incident commander only inside the direct team',async()=>{
+ const r=await post('/incidents',{title:'Commander test incident',impact:'Verified impact',services:[String(services.mine._id)]});assert.equal(r.status,200);const id=r.body.data._id;
+ assert.equal((await call('patch','/incidents/'+id,{commander_id:String(users.lead._id)})).status,403);
+ assert.equal((await call('patch','/incidents/'+id,{commander_id:String(users.outside._id)},'lead')).status,403);
+ const ok=await call('patch','/incidents/'+id,{commander_id:String(users.other._id),reason:'On call'},'lead');assert.equal(ok.status,200);assert.equal(String(ok.body.data.commander_id),String(users.other._id));
+});

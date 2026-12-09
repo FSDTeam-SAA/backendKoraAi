@@ -170,13 +170,15 @@ r.get(
       employment: "employment",
       compensation: "compensation",
       activity: "activity",
+      absence: "absence",
+      performance: "performance",
     };
     const field = classes[section];
     if (!field) throw new AppError(404, "Unknown member section");
     const m = await peopleRecord(req, field);
     delete m.employment;
     const capabilities = [];
-    for (const f of ["employment", "compensation", "activity"])
+    for (const f of ["employment", "absence", "performance", "compensation", "activity"])
       if (
         (await peopleIds(req, "member", f)).some(
           (id) => String(id) === req.params.id,
@@ -208,6 +210,21 @@ r.get(
         .select("action createdAt")
         .sort({ createdAt: -1 })
         .limit(50)
+        .lean();
+    // Member Record tabs (spec 06 §31): leave truth without medical reason, and purpose-bound reviews.
+    if (section === "absence")
+      m.absences = (
+        await NvTimeOff.find({ member_id: m._id })
+          .select("type startDate endDate days status")
+          .sort({ startDate: -1 })
+          .limit(50)
+          .lean()
+      ).map((row) => ({ ...row, type: row.type === "sick" ? "unavailable" : row.type }));
+    if (section === "performance")
+      m.reviews = await NvPerformanceReview.find({ member_id: m._id })
+        .select("period rating status goals.title goals.progress goals.status submittedAt")
+        .sort({ createdAt: -1 })
+        .limit(20)
         .lean();
     await audit(req, "Scoped people record opened", m);
     ok(res, m);

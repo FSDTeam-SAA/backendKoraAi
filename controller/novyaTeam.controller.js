@@ -80,8 +80,9 @@ export const memberUpdate = catchAsync(async (req, res) => {
     body.compensation.history = [...(m.compensation?.history || []), { salary: m.compensation?.salary, from: m.compensation?.effectiveFrom, reason: body.compensation.reason || "Adjustment", approvedBy: req.user._id }];
     await logAudit(req, { action: "Compensation changed", category: "access", entityType: "NvTeamMember", entityId: m._id, entityName: m.name });
   }
-  if (body.employment) body.employment = { ...(m.employment?.toObject?.() || {}), ...body.employment };
-  if (body.compensation) body.compensation = { ...(m.compensation?.toObject?.() || {}), ...body.compensation };
+  // Postgres bridge: nested objects are plain JSON (no toObject), so fall back to a copy instead of dropping existing fields.
+  if (body.employment) body.employment = { ...(m.employment?.toObject?.() || m.employment || {}), ...body.employment };
+  if (body.compensation) body.compensation = { ...(m.compensation?.toObject?.() || m.compensation || {}), ...body.compensation };
   m.set(body);
   await m.save();
   await logAudit(req, { action: "Team member updated", entityType: "NvTeamMember", entityId: m._id, entityName: m.name, meta: { fields: Object.keys(req.body) } });
@@ -97,8 +98,13 @@ export const memberInvite = catchAsync(async (req, res) => {
   let user = await User.findOne({ email: email.toLowerCase() });
   if (user && user.role !== "admin") throw new AppError(409, "This email belongs to a non-staff account. Use a separate internal account.");
   let tempPassword;
+  const createdUser = !user;
   if (!user) { tempPassword = genCode("Tmp").replace("-", "") + "!a"; user = await User.create({ name, email: email.toLowerCase(), password: tempPassword, role: "admin", mustChangePassword: true, verificationInfo: { verified: true } }); }
-  const m = await NvTeamMember.create({ member_code: genCode("NOV"), user_id: user._id, name, email: email.toLowerCase(), title, department_id, role_id, manager_id, status: "invited", employment: { startDate, contractType }, lifecycle: [{ stage: "Invited", date: new Date() }] });
+  // A never-activated login left behind by an earlier failed invite gets a fresh temporary password; otherwise it could never be activated.
+  else if (user.mustChangePassword && !(await NvTeamMember.exists({ user_id: user._id }))) { tempPassword = genCode("Tmp").replace("-", "") + "!a"; user.password = tempPassword; await user.save(); }
+  let m;
+  try { m = await NvTeamMember.create({ member_code: genCode("NOV"), user_id: user._id, name, email: email.toLowerCase(), title, department_id, role_id, manager_id, status: "invited", employment: { startDate, contractType }, lifecycle: [{ stage: "Invited", date: new Date() }] }); }
+  catch (e) { if (createdUser) await User.deleteOne({ _id: user._id }); throw e; } // no orphan login when the staff record is invalid
   await NvOnboarding.create({ member_id: m._id, kind: "onboarding", tasks: ["Sign employment agreement", "Set up accounts & 2FA", "Equipment assigned", "Meet manager", "Complete security training"].map((label) => ({ label, owner: "HR" })) });
   await logAudit(req, { action: "Team member invited", category: "access", entityType: "NvTeamMember", entityId: m._id, entityName: name });
   created(res, { member: m, tempPassword }, "Member invited"); // temp password shown once; deliver via secure channel

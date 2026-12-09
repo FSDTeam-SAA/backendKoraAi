@@ -18,6 +18,7 @@ import Inbox from "../model/inbox.model.js";
 import Chat from "../model/chat.model.js";
 import Message from "../model/message.model.js";
 import { getIO } from "./socket.js";
+import { unreadOf } from "./unreadCount.js";
 
 const safeEmit = (room, event, payload) => {
   try {
@@ -56,9 +57,7 @@ export const mirrorInboxToChat = async ({
     });
 
     if (!chat) {
-      const unread = new Map();
-      unread.set(String(senderId), 0);
-      unread.set(String(recipientId), 0);
+      const unread = { [String(senderId)]: 0, [String(recipientId)]: 0 };
       chat = await Chat.create({
         type: "direct",
         participants: [senderId, recipientId],
@@ -80,9 +79,9 @@ export const mirrorInboxToChat = async ({
       isReadBy: [senderId],
     });
 
-    const unread = new Map(chat.unreadCount || {});
-    unread.set(String(senderId), 0);
-    unread.set(String(recipientId), (unread.get(String(recipientId)) || 0) + 1);
+    const unread = unreadOf(chat);
+    unread[String(senderId)] = 0;
+    unread[String(recipientId)] = (unread[String(recipientId)] || 0) + 1;
 
     chat.lastMessage = message._id;
     chat.lastMessageText = content || (attachments.length ? "Attachment sent" : "");
