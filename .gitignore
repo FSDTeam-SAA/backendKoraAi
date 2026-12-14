@@ -1,5 +1,4 @@
 node_modules
-config.bat
 branch_structure.json
 temp_auto_push.bat
 temp_interactive_push.bat
@@ -16,3 +15,7 @@ temp_interactive_push.bat
 # Prisma generated client (rebuilt by postinstall)
 generated/
 !.env.example
+
+# env files (secrets) - restored after malware removed the rule
+!.env.example
+config.bat
