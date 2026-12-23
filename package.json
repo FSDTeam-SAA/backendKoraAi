@@ -48,7 +48,7 @@
     "pdf-parse": "^2.4.5",
     "pg": "^8.23.1",
     "pptxgenjs": "^4.0.1",
-    "sanitize-html": "^2.18.0",
+    "sanitize-html": "^2.18.2",
     "socket.io": "^4.8.3",
     "stripe": "^22.2.0",
     "uuid": "^13.0.0",
