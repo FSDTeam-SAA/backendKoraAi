@@ -138,30 +138,36 @@ const visitPath = (obj, segs, fn) => {
   else visitPath(next, rest, fn);
 };
 
+const populatePath = async (Model, list, spec, lean) => {
+  const r = resolvePath(Model.meta, spec.path);
+  if (!r.f) throw Object.assign(new Error(`Cannot populate path \`${spec.path}\` because it is not in your schema. Set the \`strictPopulate\` option to false to override.`), { name: "StrictPopulateError" });
+  const targetName = (typeof spec.model === "function" ? spec.model.modelName : spec.model) ?? r.leaf?.ref ?? r.f.ref;
+  if (!targetName) return;
+  const Target = getModel(targetName);
+  const segs = spec.path.split(".");
+  const ids = new Set();
+  for (const d of list) visitPath(d, segs, (_c, _k, v) => (Array.isArray(v) ? v : [v]).forEach((x) => { if (x != null && isValidId(x)) ids.add(toId(x).toLowerCase()); }));
+  if (!ids.size) return;
+  let q = Target.find({ ...(spec.match ?? {}), _id: { $in: [...ids] } }, spec.select);
+  if (spec.populate) q = q.populate(spec.populate);
+  if (lean) q = q.lean();
+  const found = await q;
+  const byId = new Map(found.map((d) => [String(d._id).toLowerCase(), d]));
+  const pick = (x) => (x == null ? x : byId.get(String(toId(x)).toLowerCase()) ?? null);
+  for (const d of list) visitPath(d, segs, (c, k, v) => {
+    if (v === undefined) return;
+    c[k] = Array.isArray(v) ? v.map(pick).filter((x) => x != null) : pick(v);
+  });
+};
+
+// Paths that do not overlap are fetched in parallel: each one is a round trip to the database.
 const populateDocs = async (Model, docs, specs, lean) => {
   const list = (Array.isArray(docs) ? docs : [docs]).filter(Boolean);
   if (!list.length) return docs;
-  for (const spec of normalizePopulate(specs)) {
-    const r = resolvePath(Model.meta, spec.path);
-    if (!r.f) throw Object.assign(new Error(`Cannot populate path \`${spec.path}\` because it is not in your schema. Set the \`strictPopulate\` option to false to override.`), { name: "StrictPopulateError" });
-    const targetName = (typeof spec.model === "function" ? spec.model.modelName : spec.model) ?? r.leaf?.ref ?? r.f.ref;
-    if (!targetName) continue;
-    const Target = getModel(targetName);
-    const segs = spec.path.split(".");
-    const ids = new Set();
-    for (const d of list) visitPath(d, segs, (_c, _k, v) => (Array.isArray(v) ? v : [v]).forEach((x) => { if (x != null && isValidId(x)) ids.add(toId(x).toLowerCase()); }));
-    if (!ids.size) continue;
-    let q = Target.find({ ...(spec.match ?? {}), _id: { $in: [...ids] } }, spec.select);
-    if (spec.populate) q = q.populate(spec.populate);
-    if (lean) q = q.lean();
-    const found = await q;
-    const byId = new Map(found.map((d) => [String(d._id).toLowerCase(), d]));
-    const pick = (x) => (x == null ? x : byId.get(String(toId(x)).toLowerCase()) ?? null);
-    for (const d of list) visitPath(d, segs, (c, k, v) => {
-      if (v === undefined) return;
-      c[k] = Array.isArray(v) ? v.map(pick).filter((x) => x != null) : pick(v);
-    });
-  }
+  const all = normalizePopulate(specs);
+  const overlap = (a, b) => a === b || a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
+  if (all.length > 1 && all.every((s, i) => all.every((t, j) => i === j || !overlap(s.path, t.path)))) await Promise.all(all.map((spec) => populatePath(Model, list, spec, lean)));
+  else for (const spec of all) await populatePath(Model, list, spec, lean);
   return docs;
 };
 

@@ -1,8 +1,4 @@
 node_modules
-config.bat
-branch_structure.json
-temp_auto_push.bat
-temp_interactive_push.bat
 .gitignore
 
 .env.*.local
@@ -15,4 +11,8 @@ temp_interactive_push.bat
 
 # Prisma generated client (rebuilt by postinstall)
 generated/
+!.env.example
+
+# local env files (secrets)
+.env.*
 !.env.example

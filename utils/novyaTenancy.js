@@ -7,13 +7,15 @@ import {requireTenantAccess} from './novyaTenantAccess.js';
 export const hasCapability=(permissions=[],key)=>permissions.includes('*')||permissions.includes(key)||permissions.includes(`${key.split('.')[0]}.*`);
 export async function resolveTenant(req,permission='business.read'){
  const id=req.params?.orgId||req.headers?.['x-organization-id']||req.body?.org_id;
- const org=id?(assertId(id,'organization'),await NvOrganization.findById(id)):await NvOrganization.findOne({owner_id:req.user._id});
+ // With a known org id the membership lookup does not depend on the org row: fetch both in one round trip.
+ const memberOf=orgId=>NvMembership.findOne({org_id:orgId,user_id:req.user._id,status:'active'}).lean();
+ const [org,prefetched]=id?(assertId(id,'organization'),await Promise.all([NvOrganization.findById(id),memberOf(id)])):[await NvOrganization.findOne({owner_id:req.user._id}),undefined];
  if(!org)throw new AppError(404,'Organization not found');
  if(['suspended','churned'].includes(org.status)&&!['billing.read','billing.write','data.export'].includes(permission))throw new AppError(403,'Organization operations are restricted');
  const owner=String(org.owner_id)===String(req.user._id);
  let membership;
  if(!owner){
-  membership=await NvMembership.findOne({org_id:org._id,user_id:req.user._id,status:'active'}).lean();
+  membership=id?prefetched:await memberOf(org._id);
   if(!membership||(membership.expiresAt&&membership.expiresAt<=new Date())){
    if(req.user.role!=='admin')throw new AppError(403,'Active organization membership required');
    await assertPermission(req.user,permission.endsWith('.read')?'management.read':'management.write');

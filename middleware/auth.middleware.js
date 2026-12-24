@@ -20,7 +20,14 @@ export const protect = catchAsync(async (req, res, next) => {
     throw new AppError(httpStatus.UNAUTHORIZED, "Invalid or expired token");
   }
 
-  const user = await User.findById(decoded._id);
+  // The user and the session row are independent lookups: run them together (one database
+  // round trip instead of two on every authenticated request).
+  const [user, sessionActive] = await Promise.all([
+    User.findById(decoded._id),
+    decoded.sid
+      ? NvAuthSession.exists({ _id: decoded.sid, user_id: decoded._id, revokedAt: null, expiresAt: { $gt: new Date() } })
+      : true,
+  ]);
   if (!user) {
     throw new AppError(httpStatus.UNAUTHORIZED, "User not found");
   }
@@ -33,7 +40,7 @@ export const protect = catchAsync(async (req, res, next) => {
   }
 
   req.user = user;
-  if(decoded.sid&&!await NvAuthSession.exists({_id:decoded.sid,user_id:user._id,revokedAt:null,expiresAt:{$gt:new Date()}}))throw new AppError(401,'Session revoked. Sign in again.');
+  if (!sessionActive) throw new AppError(401, 'Session revoked. Sign in again.');
   req.auth = decoded;
   next();
 });
