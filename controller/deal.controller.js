@@ -3,9 +3,13 @@ import httpStatus from "http-status";
 import Deal from "../model/deal.model.js";
 import Earning from "../model/earning.model.js";
 import SalePartner from "../model/salePartner.model.js";
+import Customer from "../model/customer.model.js";
 import AppError from "../errors/AppError.js";
 import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/sendResponse.js";
+
+// A partner works only with their own deals; platform administrators see all.
+const ownDeal = (req) => ({ _id: req.params.id, ...(req.user.role === "sale_partner" ? { partner_id: req.user._id } : {}) });
 
 export const createDeal = catchAsync(async (req, res) => {
   const { customer_id, amount, notes } = req.body;
@@ -36,6 +40,10 @@ export const createDeal = catchAsync(async (req, res) => {
   }
 
   // Calculate commission
+  if (!await Customer.exists({ _id: customer_id, partner_id: userId })) {
+    throw new AppError(httpStatus.NOT_FOUND, "Customer not found");
+  }
+
   const commissionRate = partner.commissionRate || 20;
   const commission = (amount * commissionRate) / 100;
 
@@ -137,7 +145,7 @@ export const getDealById = catchAsync(async (req, res) => {
   }
 
   // Find deal with populated data
-  const deal = await Deal.findById(id)
+  const deal = await Deal.findOne(ownDeal(req))
     .populate("customer_id", "name email phone")
     .populate("partner_id", "name email");
 
@@ -157,7 +165,7 @@ export const getDealById = catchAsync(async (req, res) => {
 
 export const updateDeal = catchAsync(async (req, res) => {
   const { id } = req.params;
-  const updateData = req.body;
+  const updateData = Object.fromEntries(["amount", "notes"].filter((key) => req.body?.[key] !== undefined).map((key) => [key, req.body[key]]));
 
   // Validate ID
   if (!mongoose.Types.ObjectId.isValid(id)) {
@@ -165,7 +173,7 @@ export const updateDeal = catchAsync(async (req, res) => {
   }
 
   // Check if deal is already closed
-  const existingDeal = await Deal.findById(id);
+  const existingDeal = await Deal.findOne(ownDeal(req));
   if (!existingDeal) {
     throw new AppError(httpStatus.NOT_FOUND, "Deal not found");
   }
@@ -272,7 +280,7 @@ export const closeDeal = catchAsync(async (req, res) => {
   }
 
   // Find deal
-  const deal = await Deal.findById(id);
+  const deal = await Deal.findOne(ownDeal(req));
   if (!deal) {
     throw new AppError(httpStatus.NOT_FOUND, "Deal not found");
   }

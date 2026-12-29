@@ -868,7 +868,7 @@ r.get(
       ...orgScope(req),
     })
       .select(
-        "name org_code status industry contacts planSlug mrr billingCycle onboarding referredByPartner_id renewalDate owner_id",
+        "name org_code status industry contacts planSlug mrr billingCycle onboarding referredByPartner_id renewalDate owner_id createdAt",
       )
       .lean();
     if (!org) throw new AppError(404, "Commercial Organization not found");

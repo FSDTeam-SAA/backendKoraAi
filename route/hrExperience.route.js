@@ -374,6 +374,8 @@ r.post(
       )
     )
       throw new AppError(400, "Invalid absence type");
+    if (await NvTimeOff.exists({ member_id: req.body.member_id, status: { $in: ["pending", "approved"] }, startDate: { $lte: end }, endDate: { $gte: start } }))
+      throw new AppError(409, "An absence already covers these dates");
     const d = await NvTimeOff.create({
       member_id: req.body.member_id,
       startDate: start,

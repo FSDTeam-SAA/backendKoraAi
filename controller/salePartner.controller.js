@@ -424,6 +424,10 @@ export const getPartnerById = catchAsync(async (req, res) => {
   }
 
   // Get additional statistics
+  if (req.user.role === "sale_partner" && String(partner.userId?._id || partner.userId) !== String(req.user._id)) {
+    throw new AppError(httpStatus.NOT_FOUND, "Partner not found");
+  }
+
   const [
     totalCustomers,
     totalLeads,
@@ -597,6 +601,10 @@ export const getPartnerPerformance = catchAsync(async (req, res) => {
   }
 
   // Check if partner exists
+  if (req.user.role === "sale_partner" && String(partnerId) !== String(req.user._id)) {
+    throw new AppError(httpStatus.NOT_FOUND, "Partner not found");
+  }
+
   const partner = await SalePartner.findOne({ userId: partnerId });
   if (!partner) {
     throw new AppError(httpStatus.NOT_FOUND, "Partner not found");

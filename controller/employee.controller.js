@@ -279,7 +279,9 @@ export const getEmployeeById = catchAsync(async (req, res) => {
 
 export const updateEmployee = catchAsync(async (req, res) => {
   const { id } = req.params;
-  const updateData = req.body;
+  // Who the record belongs to (userId, owner_id) and its performance figures can never be set from the request.
+  const editable = ["position", "status", "workingHours", "daysOff", "koraGoAccess", "last_working_date", "name", "email", "phoneNumber"];
+  const updateData = Object.fromEntries(editable.filter((key) => req.body?.[key] !== undefined).map((key) => [key, req.body[key]]));
 
   if (!mongoose.Types.ObjectId.isValid(id)) {
     throw new AppError(httpStatus.BAD_REQUEST, "Invalid employee ID");

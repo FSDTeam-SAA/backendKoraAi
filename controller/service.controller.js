@@ -2,11 +2,27 @@ import mongoose from "mongoose";
 import httpStatus from "http-status";
 import Service from "../model/service.model.js";
 import User from "../model/user.model.js";
+import Employee from "../model/employee.model.js";
+import { assertPermission } from "../utils/novyaPermissions.js";
 import AppError from "../errors/AppError.js";
 import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/sendResponse.js";
 
 const isValidObjectId = (id) => mongoose.Types.ObjectId.isValid(id);
+
+// Whose services a caller may read: null means all (platform administrators only).
+const readableOwner = async (user) => {
+  if (user.role === "business_owner") return user._id;
+  if (user.role === "employee") {
+    const employee = await Employee.findOne({ userId: user._id }).select("owner_id").lean();
+    if (employee?.owner_id) return employee.owner_id;
+  }
+  if (user.role === "admin") {
+    await assertPermission(user, "platform.administer");
+    return null;
+  }
+  throw new AppError(httpStatus.FORBIDDEN, "You do not have access to these services");
+};
 
 const findServiceOrFail = async (id) => {
   if (!isValidObjectId(id)) {
@@ -92,8 +108,9 @@ export const getAllServices = catchAsync(async (req, res) => {
 
   const filter = {};
 
-  if (req.user.role === "business_owner") {
-    filter.owner_id = req.user._id;
+  const scope = await readableOwner(req.user);
+  if (scope) {
+    filter.owner_id = scope;
   } else if (owner && isValidObjectId(owner)) {
     filter.owner_id = owner;
   }
@@ -141,10 +158,8 @@ export const getServiceById = catchAsync(async (req, res) => {
   const { id } = req.params;
   const service = await findServiceOrFail(id);
 
-  if (
-    req.user.role === "business_owner" &&
-    service.owner_id?._id?.toString() !== req.user._id.toString()
-  ) {
+  const scope = await readableOwner(req.user);
+  if (scope && String(service.owner_id?._id || service.owner_id) !== String(scope)) {
     throw new AppError(
       httpStatus.FORBIDDEN,
       "You can only view services from your own shop"

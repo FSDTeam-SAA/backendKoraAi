@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import AppError from '../errors/AppError.js';
 export const sendEmail = async (to,subject, html, options = {}) => {
   if(!process.env.SMTP_USER || !process.env.SMTP_PASS)throw new Error('SMTP credentials are not configured');
   const transporter = nodemailer.createTransport({
@@ -10,12 +11,18 @@ export const sendEmail = async (to,subject, html, options = {}) => {
       pass: process.env.SMTP_PASS,
     },
   });
-  await transporter.sendMail({
-    from: options.from || process.env.SMTP_FROM || process.env.SMTP_USER,
-    to,
-    subject: subject? subject:  'Password change Link : change it by 10 minutes',
-    html,
-  });
+  try {
+    await transporter.sendMail({
+      from: options.from || process.env.SMTP_FROM || process.env.SMTP_USER,
+      to,
+      subject: subject? subject:  'Password change Link : change it by 10 minutes',
+      html,
+    });
+  } catch (error) {
+    // The mail server's reply is for the server log only, never for the person using the app.
+    console.error('[EMAIL]', error.responseCode || '', error.message);
+    throw new AppError(503, 'We could not send the email. Please try again later.');
+  }
 };
 
 const escapeHtml = (value) =>

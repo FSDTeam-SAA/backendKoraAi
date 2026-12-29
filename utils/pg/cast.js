@@ -97,6 +97,11 @@ const castNested = (paths, value, prefix, { isNew }) => {
 const castSubdoc = (sub, value, prefix, opts) => {
   if (value === null || value === undefined) return value;
   const out = castNested(sub.fields, value, prefix, { isNew: opts.isNew || value._id === undefined });
+  // Subdocument schemas with `timestamps: true` carry both fields; stamp new items as Mongoose does.
+  if (value._id === undefined && sub.fields.createdAt && sub.fields.updatedAt) {
+    out.createdAt ??= new Date();
+    out.updatedAt ??= out.createdAt;
+  }
   if (sub.id) out._id = value._id !== undefined ? castScalar("OID", value._id, `${prefix}._id`) : newId();
   return sub.id ? { _id: out._id, ...out } : out;
 };

@@ -18,7 +18,7 @@ import Chat from '../model/chat.model.js';
 import Message from '../model/message.model.js';
 import Mail from '../model/mail.model.js';
 import { resolveTenant, hasCapability } from '../utils/novyaTenancy.js';
-import { deskLocationScope, deskLocation, deskCapability, taskTransitions, requireRevision, deskLocations, deskOwned, deskAppointmentOwnership, deskTimezone, presentAppointment, deskAppointmentTimes, assertTeamSchedule, assertNoOverlap, wallClock } from '../utils/frontDeskScope.js';
+import { deskLocationScope, deskLocation, deskCapability, taskTransitions, requireRevision, deskLocations, deskOwned, deskAppointmentOwnership, deskTimezone, presentAppointment, deskAppointmentTimes, assertTeamSchedule, assertNoOverlap, wallClock, DEFAULT_DESK_LOCATION } from '../utils/frontDeskScope.js';
 import { genCode, logAudit, assertId } from '../utils/novyaHelpers.js';
 import { bookingTimes, insideAvailability } from '../utils/novyaBooking.js';
 import { NvBookingAttempt, NvReservationBlock, NvAvailabilityRule } from '../model/novyaBooking.model.js';
@@ -95,19 +95,30 @@ r.use(catchAsync(async (req, _res, next) => {
   if (!req.tenant.owner && !['front_desk', 'manager'].includes(req.tenant.membership?.role)) throw new AppError(403, 'Front Desk membership required');
   next();
 }));
+// A shift opened before the business had locations sits on the implicit "main" one. Once real locations
+// exist, move it to the first permitted location; otherwise every desk request is refused.
+async function openShift(tenant, operatorId) {
+  const shift = await NvDeskShift.findOne({ org_id: tenant.orgId, operator_id: operatorId, status: { $in: ['active', 'prepared'] } }).sort({ startedAt: -1 }).lean();
+  const locations = deskLocations(tenant.org).filter(l => !tenant.locationIds.length || tenant.locationIds.includes(String(l._id)));
+  if (!shift || shift.location_id !== DEFAULT_DESK_LOCATION || !locations.length || locations.some(l => String(l._id) === DEFAULT_DESK_LOCATION)) return shift;
+  shift.location_id = String(locations[0]._id);
+  await NvDeskShift.updateOne({ _id: shift._id }, { $set: { location_id: shift.location_id } });
+  return shift;
+}
+
 r.get('/context', catchAsync(async (req, res) => {
   const t = req.tenant;
   const [staff, services, shift] = await Promise.all([
     NvMembership.find({ org_id: t.orgId, status: 'active', ...(!t.owner && t.locationIds.length ? { $or: [{ locationIds: { $in: t.locationIds } }, { locationIds: { $size: 0 } }] } : {}) }).populate('user_id', 'name').select('user_id locationIds').lean(),
     Service.find({ ...deskOwned(t), isActive: true, archivedAt: null }).select('name duration price staffIds locationIds').lean(),
-    NvDeskShift.findOne({ org_id: t.orgId, operator_id: req.user._id, status: { $in: ['active', 'prepared'] } }).sort({ startedAt: -1 }).lean()
+    openShift(t, req.user._id)
   ]);
   const incomingHandover = shift ? await NvDeskShift.findOne({ org_id: t.orgId, location_id: shift.location_id, operator_id: { $ne: req.user._id }, 'handover.state': 'ready' }).select('handover operator_id endedAt').populate('operator_id', 'name').sort({ endedAt: -1 }).lean() : null;
   send(res, { incomingHandover, orgId: t.orgId, name: t.org.name, timezone: await businessTimezone(req), role: t.membership?.role || 'owner', permissions: t.owner ? ['*'] : t.membership.permissions.filter(p => !p.startsWith('own:')), locations: deskLocations(t.org).filter(l => !t.locationIds.length || t.locationIds.includes(String(l._id))), staff: staff.filter(s => s.user_id).map(s => ({ _id: s.user_id._id, name: s.user_id.name })), services: services.filter(s => !t.locationIds.length || !s.locationIds.length || s.locationIds.some(id => t.locationIds.includes(id))), shift, operator: { _id: req.user._id, name: req.user.name, email: req.user.email } });
 }));
 // Every consequential station write requires an active, unlocked individual shift.
 r.use(catchAsync(async (req, _res, next) => {
-  const currentShift = await NvDeskShift.findOne({ org_id: req.tenant.orgId, operator_id: req.user._id, status: { $in: ['active', 'prepared'] } });
+  const currentShift = await openShift(req.tenant, req.user._id);
   if (currentShift) {
     deskLocation(req.tenant, currentShift.location_id);
     req.tenant.locationIds = [currentShift.location_id];

@@ -4,6 +4,7 @@ import Request from "../model/request.model.js";
 import Notification from "../model/notification.model.js";
 import AppError from "../errors/AppError.js";
 import catchAsync from "../utils/catchAsync.js";
+import { assertPermission } from "../utils/novyaPermissions.js";
 import sendResponse from "../utils/sendResponse.js";
 
 
@@ -41,13 +42,21 @@ export const createRequest = catchAsync(async (req, res) => {
 });
 
 
+// Which requests a caller may read: an owner's business, an employee's own, or (for platform administrators) all.
+const readScope = async (user) => {
+  if (user.role === "business_owner") return { owner_id: user._id };
+  if (user.role === "employee") return { employees_id: user._id };
+  if (user.role === "admin") {
+    await assertPermission(user, "platform.administer");
+    return {};
+  }
+  throw new AppError(403, "You do not have access to these requests");
+};
+
 export const getAllRequests = catchAsync(async (req, res) => {
   const { page = 1, limit = 10, status, type } = req.query;
 
-  const filter = {};
-
-  if (req.user.role === "business_owner") filter.owner_id = req.user._id;
-  if (req.user.role === "employee") filter.employees_id = req.user._id;
+  const filter = await readScope(req.user);
 
   if (status) filter.status = status;
   if (type) filter.type = type;
@@ -74,7 +83,7 @@ export const getAllRequests = catchAsync(async (req, res) => {
 
 // ─── getRequestById ───────────────────────────────────────────────────────────
 export const getRequestById = catchAsync(async (req, res) => {
-  const request = await Request.findById(req.params.id)
+  const request = await Request.findOne({ _id: req.params.id, ...(await readScope(req.user)) })
     .populate("employees_id", "name email profileImage")
     .populate("owner_id", "name email");
   if (!request) throw new AppError(404, "Request not found");
@@ -91,8 +100,8 @@ export const getRequestById = catchAsync(async (req, res) => {
 export const approveRequest = catchAsync(async (req, res) => {
   const { adminNote } = req.body;
 
-  const request = await Request.findByIdAndUpdate(
-    req.params.id,
+  const request = await Request.findOneAndUpdate(
+    { _id: req.params.id, owner_id: req.user._id },
     { status: "approved", adminNote: adminNote || "" },
     { returnDocument: 'after' }
   ).populate("employees_id", "name");
@@ -125,8 +134,8 @@ export const approveRequest = catchAsync(async (req, res) => {
 export const rejectRequest = catchAsync(async (req, res) => {
   const { adminNote } = req.body;
 
-  const request = await Request.findByIdAndUpdate(
-    req.params.id,
+  const request = await Request.findOneAndUpdate(
+    { _id: req.params.id, owner_id: req.user._id },
     { status: "rejected", adminNote: adminNote || "" },
     { returnDocument: 'after' }
   ).populate("employees_id", "name");
@@ -157,10 +166,7 @@ export const rejectRequest = catchAsync(async (req, res) => {
 
 // ─── getRequestHistory ────────────────────────────────────────────────────────
 export const getRequestHistory = catchAsync(async (req, res) => {
-  const filter =
-    req.user.role === "employee"
-      ? { employees_id: req.user._id }
-      : { owner_id: req.user._id };
+  const filter = await readScope(req.user);
 
   const requests = await Request.find({
     ...filter,

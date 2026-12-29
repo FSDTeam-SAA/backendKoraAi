@@ -4,6 +4,7 @@ import { NvTask } from "../model/novyaOps.model.js";
 import { genCode, assertId } from "../utils/novyaHelpers.js";
 import { pick, text, validDate } from "../utils/salesExperience.js";
 import { teamOnly } from "./staffExperienceCore.js";
+import { createNotifications } from "../utils/notification.service.js";
 import AppError from "../errors/AppError.js";
 import catchAsync from "../utils/catchAsync.js";
 const r = express.Router(),
@@ -146,8 +147,7 @@ r.get(
         name: m.name,
         title: m.title || "",
         days: Array.from({ length: 7 }, (_, i) => {
-          const s = new Date(from.getTime() + i * 86400000),
-            e = dayEnd(s);
+          const s = new Date(from.getTime() + i * 86400000), e = new Date(s.getTime() + 86400000 - 1);
           const t = tasks.filter(
             (x) =>
               id(x.assignee_id) === id(m.user_id) &&
@@ -238,6 +238,8 @@ r.post(
         { status: "todo", by: req.user._id, at: new Date(), reason: "Created" },
       ],
     });
+    if (id(assignee) !== id(req.user._id))
+      await createNotifications({ recipient: assignee, sender: req.user._id, type: "system", title: "New task assigned", body: t.title, link: "/tasks" });
     ok(res, t);
   }),
 );

@@ -342,7 +342,7 @@ export const getAllDealsEarnings = catchAsync(async (req, res) => {
 
 // ─── getEarningById ───────────────────────────────────────────────────────────
 export const getEarningById = catchAsync(async (req, res) => {
-  const earning = await Earning.findById(req.params.id)
+  const earning = await Earning.findOne({ _id: req.params.id, ...(req.user.role === "admin" ? {} : { partner_id: req.user._id }) })
     .populate("deal_id")
     .populate("customer_id", "name email");
   if (!earning) throw new AppError(404, "Earning not found");

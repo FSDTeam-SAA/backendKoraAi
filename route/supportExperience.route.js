@@ -486,7 +486,13 @@ r.get("/help/articles/:id", wrap(async (req, res) => {
   ok(res, a);
 }));
 
+// Redaction guard (spec 47): no emails, phone numbers or tokens in customer-facing content.
+function assertRedacted(b) {
+  if (/[\w.+-]+@[\w-]+\.[\w.]+|\+?\d[\d\s-]{8,}\d|\b(?:sk|pk|tok)_[A-Za-z0-9]{8,}/.test(`${b.title || ""} ${b.body || ""} ${b.summary || ""}`.replace(/\d{4}-\d{2}-\d{2}/g, "")))
+    throw new AppError(400, "Remove customer names, emails, phone numbers or tokens before saving help content");
+}
 r.post("/help/articles", wrap(async (req, res) => {
+  assertRedacted(req.body);
   const a = await NvArticle.create({
     title: text(req.body.title, "Article title", 200),
     category: HELP_TOPICS.includes(req.body.category) ? req.body.category : "Getting Started",
@@ -512,9 +518,7 @@ r.patch("/help/articles/:id", wrap(async (req, res) => {
   if (b.title !== undefined) b.title = text(b.title, "Article title", 200);
   if (b.category && !HELP_TOPICS.includes(b.category)) delete b.category;
   if (b.body !== undefined) b.body = String(b.body).slice(0, 50000);
-  // Redaction guard (spec 47): no emails, phone numbers or tokens in customer-facing content.
-  if (/[\w.+-]+@[\w-]+\.[\w.]+|\+?\d[\d\s-]{8,}\d|\b(?:sk|pk|tok)_[A-Za-z0-9]{8,}/.test(`${b.title || ""} ${b.body || ""} ${b.summary || ""}`))
-    throw new AppError(400, "Remove customer names, emails, phone numbers or tokens before saving help content");
+  assertRedacted(b);
   a.set(b);
   a.version += 1;
   a.versions.push({ version: a.version, title: a.title, body: a.body, by: req.user._id });

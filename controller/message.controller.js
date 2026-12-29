@@ -3,6 +3,7 @@ import httpStatus from "http-status";
 import Chat from "../model/chat.model.js";
 import Message from "../model/message.model.js";
 import Notification from "../model/notification.model.js";
+import User from "../model/user.model.js";
 import AppError from "../errors/AppError.js";
 import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/sendResponse.js";
@@ -14,6 +15,18 @@ import {
   createNotifications,
   emitNotificationUnreadCount,
 } from "../utils/notification.service.js";
+import { isBusinessMember, sameBusiness } from "../utils/businessScope.js";
+
+// Same rule as direct chats: business members only group with people from their own business.
+const assertSameBusiness = async (sender, userIds) => {
+  const people = await User.find({ _id: { $in: userIds } });
+  for (const person of people) {
+    if (String(person._id) === String(sender._id)) continue;
+    if ((isBusinessMember(sender) || isBusinessMember(person)) && !sameBusiness(sender, person)) {
+      throw new AppError(httpStatus.NOT_FOUND, "User not found");
+    }
+  }
+};
 
 const detectMessageType = (attachments = []) => {
   if (!attachments.length) {
@@ -507,6 +520,8 @@ export const createGroupChat = catchAsync(async (req, res) => {
   }
 
   // Check if group with same name already exists for these participants (optional)
+  await assertSameBusiness(req.user, allParticipants);
+
   const existingGroup = await Chat.findOne({
     type: "group",
     name: name.trim(),
@@ -607,6 +622,8 @@ export const addGroupMembers = catchAsync(async (req, res) => {
   if (!chat) {
     throw new AppError(httpStatus.NOT_FOUND, "Group chat not found");
   }
+
+  await assertSameBusiness(req.user, members.filter((m) => mongoose.Types.ObjectId.isValid(m)));
 
   if (chat.type !== "group") {
     throw new AppError(httpStatus.BAD_REQUEST, "This API is only for group chats");

@@ -8,6 +8,7 @@ import { generateWebsiteJSON, websiteModels } from '../utils/websiteAI.js';
 import { sanitizeWebsiteHtml } from '../utils/websiteContent.js';
 import { NvWebsite, NvSitePage, NvBrandKit } from '../model/novyaWorkspace.model.js';
 import { websiteLifecycleRouter, pageRevisionUpdate } from './businessWebsiteLifecycle.route.js';
+import { websiteKoraRouter } from './businessWebsiteKora.route.js';
 import { createWebsiteDraft, createPageDraft } from '../utils/websiteQuota.js';
 
 function body(req, keys) {
@@ -42,7 +43,7 @@ async function pageQuota(req, siteId) {
 }
 const publicPage = page => { const value = page.toObject ? page.toObject() : { ...page }; delete value.versions; return value; };
 
-export function createWebsiteBuilderRouter({ generate = generateWebsiteJSON, uploadImage } = {}) {
+export function createWebsiteBuilderRouter({ generate = generateWebsiteJSON, uploadImage, createImage } = {}) {
   const r = express.Router();
   r.use(catchAsync(async (req, _res, next) => {
     req.tenant = await resolveTenant(req, req.method === 'GET' ? 'website.read' : 'website.write');
@@ -178,7 +179,9 @@ export function createWebsiteBuilderRouter({ generate = generateWebsiteJSON, upl
     await logAudit(req, { action: 'Website draft page deleted', entityType: 'NvSitePage', entityId: deleted._id });
     ok(res, { id: deleted._id }, 'Draft page deleted');
   }));
-  r.use(websiteLifecycleRouter({ generate, uploadImage, siteFor, body, text, css, publicPage }));
+  const kora = websiteKoraRouter({ generate, uploadImage, createImage, siteFor, body, text, publicPage });
+  r.use(kora);
+  r.use(websiteLifecycleRouter({ generate, uploadImage, siteFor, body, text, css, publicPage, pictures: kora.pictures }));
   r.use((error, _req, _res, next) => next(error?.code === 11000 ? new AppError(409, 'This page slug is already in use.') : error));
   return r;
 }

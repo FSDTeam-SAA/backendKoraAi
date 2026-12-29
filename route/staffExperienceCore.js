@@ -16,6 +16,7 @@ import { NvOfficeDoc, NvAsset, NvCollection, NvBrandKit } from "../model/novyaWo
 import { NvArticle } from "../model/novyaSupport.model.js";
 import { NvCalendarEvent } from "../model/novyaCalendar.model.js";
 import Inbox from "../model/inbox.model.js";
+import { createNotifications } from "../utils/notification.service.js";
 import { NvSalesPreferences as NvStaffPreferences, NvPersonalMemory, NvAuthSession, NvSalesRequest } from "../model/salesExperience.model.js";
 import { staffContext } from "../utils/novyaStaffScope.js";
 import { genCode, assertId, logAudit } from "../utils/novyaHelpers.js";
@@ -335,7 +336,11 @@ export function buildStaffExperienceCore({ label, koraSystem, chatContext, conte
     if (name !== a.file.storageKey) throw new AppError(400, "Invalid file reference");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Content-Disposition", `attachment; filename="asset-${a._id}"`);
-    res.type(a.file.mime || "application/octet-stream").send(await readFile(path.join(assetRoot, name)));
+    const body = await readFile(path.join(assetRoot, name)).catch((e) => {
+      if (e.code === "ENOENT") throw new AppError(404, "File content is not available");
+      throw e;
+    });
+    res.type(a.file.mime || "application/octet-stream").send(body);
   }));
   async function saveAsset(req, replacing) {
     if (!req.file) throw new AppError(400, "Choose a file");
@@ -486,6 +491,7 @@ export function buildStaffExperienceCore({ label, koraSystem, chatContext, conte
     thread.lastMessage = content;
     thread.lastMessageAt = new Date();
     await thread.save();
+    await createNotifications({ recipients: thread.participants.filter((p) => id(p) !== id(req.user._id)), sender: req.user._id, type: "message", title: `New message from ${req.user.name}`, body: content.slice(0, 200), link: "/inbox" });
     ok(res, thread);
   }));
   r.post("/threads/:id/messages", wrap(async (req, res) => {
@@ -499,6 +505,7 @@ export function buildStaffExperienceCore({ label, koraSystem, chatContext, conte
     t.lastMessage = content;
     t.lastMessageAt = new Date();
     await t.save();
+    await createNotifications({ recipients: t.participants.filter((p) => id(p) !== id(req.user._id)), sender: req.user._id, type: "message", title: `New message from ${req.user.name}`, body: content.slice(0, 200), link: "/inbox" });
     ok(res, t);
   }));
 

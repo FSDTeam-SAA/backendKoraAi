@@ -762,7 +762,7 @@ export const bulkUpdateLeadStatus = catchAsync(async (req, res) => {
 
   // Update leads
   const result = await Lead.updateMany(
-    { _id: { $in: leadIds } },
+    { _id: { $in: leadIds }, ...(req.user.role === "sale_partner" ? { owner_id: req.user._id, org_id: null } : {}) },
     { 
       $set: { 
         status,

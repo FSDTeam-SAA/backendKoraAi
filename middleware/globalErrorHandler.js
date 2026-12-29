@@ -51,8 +51,8 @@ const globalErrorHandler = (err, req, res, next) => {
     success: false,
     message,
     errorSources,
-    err,
-    stack: err?.stack || null,
+    // Internal details are only for local debugging, never for production clients.
+    ...(process.env.NODE_ENV === "development" ? { err, stack: err?.stack || null } : {}),
   });
 };
 

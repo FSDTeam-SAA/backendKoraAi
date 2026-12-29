@@ -58,7 +58,7 @@ r.get("/tasks/week", wrap(async (req, res) => {
     members: members.map((m) => ({
       user_id: m.user_id, name: m.name, title: m.title || "",
       days: Array.from({ length: 7 }, (_, i) => {
-        const s = new Date(from.getTime() + i * 86400000), e = dayEnd(s);
+        const s = new Date(from.getTime() + i * 86400000), e = new Date(s.getTime() + 86400000 - 1);
         const t = tasks.filter((x) => id(x.assignee_id) === id(m.user_id) && x.dueDate >= s && x.dueDate <= e);
         return { date: s, total: t.length, open: t.filter((x) => TASK_OPEN.includes(x.status)).length, overdue: t.filter((x) => TASK_OPEN.includes(x.status) && x.dueDate < dayStart()).length, done: t.filter((x) => x.status === "done").length };
       }),

@@ -58,12 +58,25 @@ export const memberGet = catchAsync(async (req, res) => {
   const [reviews, leave] = await Promise.all([NvPerformanceReview.find({ member_id: m._id }).sort({ createdAt: -1 }).limit(3).lean(), NvTimeOff.find({ member_id: m._id }).sort({ startDate: -1 }).limit(5).lean()]);
   ok(res, { ...strip(m, await canSeeComp(req.user)), recentReviews: reviews, recentTimeOff: leave }, "Member fetched");
 });
+// Someone who is leaving or has left cannot be given as a manager.
+const assertManager = async (managerId) => {
+  if (!managerId) return;
+  assertId(managerId, "manager_id");
+  const manager = await NvTeamMember.findById(managerId).select("status").lean();
+  if (!manager) throw new AppError(400, "Manager not found");
+  if (["offboarding", "offboarded"].includes(manager.status)) throw new AppError(400, "This person has been offboarded and cannot be a manager");
+};
+
 export const memberUpdate = catchAsync(async (req, res) => {
   assertId(req.params.id);
   const m = await NvTeamMember.findById(req.params.id);
   if (!m) throw new AppError(404, "Member not found");
   const editable = ["name", "email", "phone", "avatar", "title", "department_id", "role_id", "manager_id", "status", "employment", "compensation", "access", "documents", "equipment", "skills"];
   const body = Object.fromEntries(Object.entries(req.body).filter(([key]) => editable.includes(key)));
+  if (body.manager_id && String(body.manager_id) !== String(m.manager_id || "")) {
+    if (String(body.manager_id) === String(m._id)) throw new AppError(400, "A member cannot be their own manager");
+    await assertManager(body.manager_id);
+  }
   if ((body.role_id !== undefined && String(body.role_id || "") !== String(m.role_id || "")) || body.access !== undefined || (body.status !== undefined && body.status !== m.status)) {
     await assertPermission(req.user, "team.access");
     if (String(m.user_id) === String(req.user._id)) throw new AppError(403, "Another administrator must change your own access");
@@ -95,6 +108,7 @@ export const memberInvite = catchAsync(async (req, res) => {
   if (!name || !email) throw new AppError(400, "name and email are required");
   if (await NvTeamMember.findOne({ email: email.toLowerCase() })) throw new AppError(409, "A team member with this email already exists");
   if (role_id) { assertId(role_id); const role = await NvRole.findById(role_id).lean(); if (!role) throw new AppError(400, "Role not found"); await assertCanGrant(req.user, role.permissions); }
+  await assertManager(manager_id);
   let user = await User.findOne({ email: email.toLowerCase() });
   if (user && user.role !== "admin") throw new AppError(409, "This email belongs to a non-staff account. Use a separate internal account.");
   let tempPassword;
@@ -194,6 +208,7 @@ export const timeOffCreate = catchAsync(async (req, res) => {
   assertId(member_id, "member_id");
   if (!(await NvTeamMember.exists({ _id: member_id }))) throw new AppError(404, "Team member not found");
   if (!Number.isFinite(new Date(startDate).getTime()) || !Number.isFinite(new Date(endDate).getTime()) || new Date(endDate) < new Date(startDate)) throw new AppError(400, "Absence end date must be on or after its start date");
+  if (await NvTimeOff.exists({ member_id, status: { $in: ["pending", "approved"] }, startDate: { $lte: new Date(endDate) }, endDate: { $gte: new Date(startDate) } })) throw new AppError(409, "An absence already covers these dates");
   const days = Math.max(1, Math.round((new Date(endDate) - new Date(startDate)) / 86400000) + 1);
   created(res, await NvTimeOff.create({ member_id, startDate, endDate, type, reason, days, status: req.body.record ? "approved" : "pending", decidedBy: req.body.record ? req.user._id : undefined }), "Time off recorded");
 });

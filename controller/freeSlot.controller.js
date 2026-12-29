@@ -4,12 +4,20 @@ import FreeSlot from "../model/freeSlot.model.js";
 import AppError from "../errors/AppError.js";
 import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/sendResponse.js";
+import Employee from "../model/employee.model.js";
 
 export const getFreeSlots = catchAsync(async (req, res) => {
   const { employees_id, startDate, endDate } = req.query;
 
   // Build filter object
   const filter = { isBooked: false };
+  // Slots are visible to the business that owns them (and to platform administrators).
+  if (req.user.role === "business_owner") filter.owner_id = req.user._id;
+  else if (req.user.role === "employee") {
+    const employee = await Employee.findOne({ userId: req.user._id }).select("owner_id").lean();
+    if (!employee) throw new AppError(403, "You do not have access to these slots");
+    filter.owner_id = employee.owner_id;
+  } else if (req.user.role !== "admin") throw new AppError(403, "You do not have access to these slots");
   
   // Add employee filter if provided
   if (employees_id) {
@@ -107,6 +115,10 @@ export const createFreeSlot = catchAsync(async (req, res) => {
   }
 
   // Validate date
+  if (!await Employee.exists({ userId: employees_id, owner_id: userId })) {
+    throw new AppError(httpStatus.NOT_FOUND, "Employee not found");
+  }
+
   const slotDate = new Date(slot_date);
   if (isNaN(slotDate.getTime())) {
     throw new AppError(httpStatus.BAD_REQUEST, "Invalid slot date format");
@@ -174,7 +186,7 @@ export const createFreeSlot = catchAsync(async (req, res) => {
 
 export const updateFreeSlot = catchAsync(async (req, res) => {
   const { id } = req.params;
-  const updateData = req.body;
+  const updateData = Object.fromEntries(["slot_date", "start_time", "end_time"].filter((key) => req.body?.[key] !== undefined).map((key) => [key, req.body[key]]));
 
   // Validate ID
   if (!mongoose.Types.ObjectId.isValid(id)) {
@@ -182,7 +194,7 @@ export const updateFreeSlot = catchAsync(async (req, res) => {
   }
 
   // Check if slot exists and is not booked
-  const existingSlot = await FreeSlot.findById(id);
+  const existingSlot = await FreeSlot.findOne({ _id: id, owner_id: req.user._id });
   if (!existingSlot) {
     throw new AppError(httpStatus.NOT_FOUND, "Free slot not found");
   }
@@ -275,7 +287,7 @@ export const deleteFreeSlot = catchAsync(async (req, res) => {
   }
 
   // Check if slot exists
-  const slot = await FreeSlot.findById(id);
+  const slot = await FreeSlot.findOne({ _id: id, owner_id: req.user._id });
   if (!slot) {
     throw new AppError(httpStatus.NOT_FOUND, "Free slot not found");
   }

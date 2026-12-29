@@ -108,7 +108,8 @@ export const register = catchAsync(async (req, res) => {
     message: "Registered successfully. Verify OTP sent to email.",
     data: {
       email: user.email,
-      role: user.role,    },
+      role: user.role,
+    },
   });
 });
 
@@ -147,7 +148,14 @@ export const registerBusinessOwner = catchAsync(async (req, res) => {
   user.setOTP(otp);
   await user.save();
 
-  await sendEmail(user.email, "Email Verification OTP", `Your OTP is ${otp}`);
+  try {
+    await sendEmail(user.email, "Email Verification OTP", `Your OTP is ${otp}`);
+  } catch (error) {
+    // Without the code the account cannot be verified and the address would stay taken.
+    await User.deleteOne({ _id: user._id });
+    console.error("Signup verification email failed:", error.message);
+    throw new AppError(503, "We could not send the verification email. Please try again later.");
+  }
 
   sendResponse(res, {
     statusCode: httpStatus.CREATED,
@@ -155,7 +163,8 @@ export const registerBusinessOwner = catchAsync(async (req, res) => {
     message: "Business owner registered successfully. Verify OTP sent to email.",
     data: {
       email: user.email,
-      role: user.role,    },
+      role: user.role,
+    },
   });
 });
 

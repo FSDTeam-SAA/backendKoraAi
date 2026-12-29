@@ -13,6 +13,7 @@ import { assertId } from '../utils/novyaHelpers.js';
 import { bookingTimes, insideAvailability } from '../utils/novyaBooking.js';
 import { assertBusinessOpeningHours } from '../utils/businessOpeningHours.js';
 import { requireFreshAuth } from '../middleware/freshAuth.js';
+import { updateAppointment } from '../controller/appointment.controller.js';
 const r = express.Router();
 export function businessWallTime(day, time, timezone) {
   if (!validDay(day) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new AppError(400, 'Choose a valid date and time');
@@ -34,9 +35,11 @@ r.get('/appointments/:id', catchAsync(async (req, res) => {
   const org = context.org ? await NvOrganization.findById(context.org._id).select('locations').lean() : null;
   res.json({ success: true, data: { ...row.toObject(), displayDate: appointmentDay(row, timezone), startTime: row.startsAt ? minute(row.startsAt) : row.startTime, endTime: row.endsAt ? minute(row.endsAt) : row.endTime, locationLabel: org?.locations.find(location => String(location._id) === row.location)?.name || row.location, service: row.serviceSnapshot?.name || row.service, timezone } });
 }));
-r.put('/appointments/:id', requireFreshAuth, catchAsync(async (req, res) => {
+r.put('/appointments/:id', requireFreshAuth, catchAsync(async (req, res, next) => {
   const { row, context } = await ownedAppointment(req);
-  if (!row.org_id || !row.startsAt) throw new AppError(409, 'Use the legacy appointment update for this record');
+  // Bookings made through the dashboard's simple dialog have no org/instant fields; the
+  // original update handler owns those (same field names, with its own conflict checks).
+  if (!row.org_id || !row.startsAt) return updateAppointment(req, res, next);
   if (Object.keys(req.body).some(key => !['appointmentDate', 'startTime', 'endTime', 'status', 'title', 'color', 'bookingNotes', 'service', 'location'].includes(key))) throw new AppError(400, 'Unknown appointment field');
   if (req.body.service !== undefined && req.body.service !== (row.serviceSnapshot?.name || row.service) || req.body.location !== undefined && req.body.location !== row.location) throw new AppError(409, 'The booked service and location are fixed. Create a new booking to change them.');
   if (['completed', 'cancelled', 'no_show'].includes(row.status)) throw new AppError(409, 'This appointment is closed');

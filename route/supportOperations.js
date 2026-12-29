@@ -77,7 +77,7 @@ r.get("/tasks/week", wrap(async (req, res) => {
     members: members.map((m) => ({
       user_id: m.user_id, name: m.name, title: m.title || "",
       days: Array.from({ length: 7 }, (_, i) => {
-        const s = new Date(from.getTime() + i * 86400000), e = dayEnd(s);
+        const s = new Date(from.getTime() + i * 86400000), e = new Date(s.getTime() + 86400000 - 1);
         const t = tasks.filter((x) => id(x.assignee_id) === id(m.user_id) && x.dueDate >= s && x.dueDate <= e);
         return { date: s, total: t.length, open: t.filter((x) => TASK_OPEN.includes(x.status)).length, overdue: t.filter((x) => TASK_OPEN.includes(x.status) && x.dueDate < dayStart()).length, done: t.filter((x) => x.status === "done").length };
       }),
@@ -299,6 +299,13 @@ r.post("/cases/:id/notes", wrap(async (req, res) => {
   await c.save();
   ok(res, c);
 }));
+// The new case owner must be able to open the escalations raised for it.
+async function moveEscalations(caseId, to) {
+  // Includes escalations a lead or colleague raised for this case, not only the previous owner's.
+  const open = await NvEscalation.find({ "evidence.ref": id(caseId), state: { $ne: "closed" } }).select("evidence").lean();
+  const ids = open.filter((e) => (e.evidence || []).some((x) => x.kind === "case" && id(x.ref) === id(caseId))).map((e) => e._id);
+  if (ids.length) await NvEscalation.updateMany({ _id: { $in: ids } }, { $set: { supportOwner_id: to } });
+}
 r.patch("/cases/:id", wrap(async (req, res) => {
   const c = await caseInScope(req);
   const b = pick(req.body, ["priority", "summary", "nextActionAt"]);
@@ -308,6 +315,7 @@ r.patch("/cases/:id", wrap(async (req, res) => {
     if (!inTeam(req, req.body.owner_id)) throw new AppError(403, "Reassign only within your team");
     // Reassignment never resets SLA (spec 29).
     c.evidence.push({ label: `Reassigned: ${String(req.body.reason || "").slice(0, 160)}`, kind: "assignment", ref: id(req.body.owner_id) });
+    await moveEscalations(c._id, req.body.owner_id);
     c.owner_id = req.body.owner_id;
   }
   c.set(b);
@@ -527,7 +535,10 @@ r.post("/runs/:id/confirm", wrap(async (req, res) => {
       created.push({ type: "Investigation", ref: id(inv._id), label: inv.title });
     } else if (["escalate_developer", "incident_handover", "billing_review", "teamlead_review", "policy_exception"].includes(key)) {
       const target = key === "billing_review" ? "finance" : key.includes("developer") || key === "incident_handover" ? "engineering" : "management";
-      const e = await NvEscalation.create({ esc_code: genCode("ESC"), title: b.title || run.name, targetTeam: target, supportOwner_id: req.user._id, summary: b.notes || run.name, timeline: [{ text: `Created by workflow ${run.name}`, by: req.user.name }] });
+      let linked = null;
+      if (b.case_id) { req.params.id = b.case_id; linked = await caseInScope(req); }
+      const e = await NvEscalation.create({ esc_code: genCode("ESC"), title: b.title || run.name, targetTeam: target, supportOwner_id: req.user._id, summary: b.notes || run.name,
+        decisionDueAt: new Date(Date.now() + 4 * 3600000), evidence: linked ? [{ kind: "case", label: `${linked.case_code} · ${linked.title}`, ref: id(linked._id), verified: true }] : [], timeline: [{ text: `Created by workflow ${run.name}`, by: req.user.name }] });
       created.push({ type: "Escalation", ref: id(e._id), label: e.esc_code });
     } else if (key === "service_credit") {
       const cr = await NvCreditRequest.create({ code: genCode("CR"), kind: "goodwill", amount: Number(b.amount) || 0, reason: b.notes || run.name, customerName: b.customer, requested_by: req.user._id });
@@ -633,6 +644,7 @@ r.post("/team/assign", wrap(async (req, res) => {
     const c = await NvCase.findOne({ _id: req.body.id, owner_id: { $in: req.teamIds } });
     if (!c) throw new AppError(404, "Case not in your team");
     c.evidence.push({ label: `Reassigned by Teamleader: ${reason}`, kind: "assignment", ref: id(req.body.owner_id) });
+    await moveEscalations(c._id, req.body.owner_id);
     c.owner_id = req.body.owner_id;
     await c.save();
     return ok(res, c);

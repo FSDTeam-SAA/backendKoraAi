@@ -46,16 +46,14 @@ const normalizeDateOnly = (dateValue) => {
     throw new AppError(httpStatus.BAD_REQUEST, "Invalid appointment date");
   }
 
-  date.setHours(0, 0, 0, 0);
+  // Calendar day, stored as UTC midnight whatever timezone the server runs in.
+  date.setUTCHours(0, 0, 0, 0);
   return date;
 };
 
-const formatLocalDate = (date) => {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-};
+// The calendar day of a stored date: UTC midnight, or (older rows) the server's local midnight.
+// Adding half a day before reading it in UTC gives the right day for both, on any server timezone.
+const formatLocalDate = (date) => new Date(date.getTime() + 12 * 3600000).toISOString().slice(0, 10);
 
 const parseTimeToDate = (timeString) => {
   if (!timeString || typeof timeString !== "string") {

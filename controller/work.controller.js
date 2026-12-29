@@ -13,6 +13,7 @@ import crypto from "node:crypto";
 import { NvMembership } from "../model/novyaMembership.model.js";
 import { NvOrganization } from "../model/novyaOrg.model.js";
 import { timeSnapshot, captureCustomerTime } from "../utils/customerTime.js";
+import { deskTimezone, wallClock } from "../utils/frontDeskScope.js";
 
 const getTodayDateString = () => {
   return new Date().toISOString().split("T")[0];
@@ -415,10 +416,20 @@ export const getAllAttendanceRecords = catchAsync(async (req, res) => {
     return `${remainingMinutes} min`;
   };
 
+  // Days, lateness and clock times follow the employee's shift in the business time zone.
+  const employee = await Employee.findOne({ userId }).select("owner_id workingHours daysOff createdAt").lean();
+  const timezone = employee ? await deskTimezone(employee.owner_id) : "UTC";
+  const today = wallClock(now, timezone).day;
+  const joined = employee?.createdAt ? wallClock(employee.createdAt, timezone).day : null;
+  const daysOff = employee?.daysOff?.length ? employee.daysOff.map((d) => String(d).toLowerCase()) : ["friday", "saturday"];
+  const shiftStart = /^([01]?\d|2[0-3]):[0-5]\d$/.test(employee?.workingHours?.start || "") ? employee.workingHours.start.padStart(5, "0") : "09:00";
+  const weekdays = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+
   const formatTime = (dateValue) => {
     if (!dateValue) return null;
 
     return new Date(dateValue).toLocaleTimeString("en-US", {
+      timeZone: timezone,
       hour: "numeric",
       minute: "2-digit",
       hour12: true,
@@ -455,25 +466,25 @@ export const getAllAttendanceRecords = catchAsync(async (req, res) => {
     const currentDate = new Date(yearNum, monthNum - 1, day);
     const dayOfWeek = currentDate.getDay();
 
-    const isHoliday = dayOfWeek === 5 || dayOfWeek === 6;
+    const isHoliday = daysOff.includes(weekdays[dayOfWeek]);
     const record = attendanceMap[dateKey];
 
     let status = "absent";
 
-    if (isHoliday && !record) {
+    // Nobody is absent on a day that has not finished yet, or before they joined.
+    if (!record && !isHoliday && (dateKey >= today || (joined && dateKey < joined))) {
+      status = "upcoming";
+    } else if (isHoliday && !record) {
       status = "holiday";
     } else if (record?.checkInTime) {
       const checkIn = new Date(record.checkInTime);
-      const officeStart = new Date(checkIn);
-      officeStart.setHours(8, 0, 0, 0);
-
-      status = checkIn > officeStart ? "late" : "present";
+      status = wallClock(checkIn, timezone).time > shiftStart ? "late" : "present";
     }
 
     if (status === "late") {
       summary.present += 1;
       summary.late += 1;
-    } else {
+    } else if (status !== "upcoming") {
       summary[status] += 1;
     }
 
@@ -548,8 +559,9 @@ export const createLeave = catchAsync(async (req, res) => {
     throw new AppError(httpStatus.BAD_REQUEST, "Invalid date format");
   }
 
-  parsedStartDate.setHours(0, 0, 0, 0);
-  parsedEndDate.setHours(0, 0, 0, 0);
+  // Leave is whole calendar days: keep the chosen date whatever timezone the server runs in.
+  parsedStartDate.setUTCHours(0, 0, 0, 0);
+  parsedEndDate.setUTCHours(0, 0, 0, 0);
 
   if (parsedEndDate < parsedStartDate) {
     throw new AppError(httpStatus.BAD_REQUEST, "Invalid date range");
@@ -878,8 +890,8 @@ export const getMyLeaveBalance = catchAsync(async (req, res) => {
     throw new AppError(httpStatus.BAD_REQUEST, "Invalid date format");
   }
 
-  parsedStartDate.setHours(0, 0, 0, 0);
-  parsedEndDate.setHours(0, 0, 0, 0);
+  parsedStartDate.setUTCHours(0, 0, 0, 0);
+  parsedEndDate.setUTCHours(0, 0, 0, 0);
 
   if (parsedEndDate < parsedStartDate) {
     throw new AppError(httpStatus.BAD_REQUEST, "Invalid date range");

@@ -4,7 +4,7 @@ import { NvTeamProject, NvServiceOwnership, NvAccessRequest, NvChangeDraft, NvDe
 import { NvTask, NvWorkflowRun } from '../model/novyaOps.model.js';
 import { NvCalendarEvent } from '../model/novyaCalendar.model.js';
 import { NvSalesPreferences } from '../model/salesExperience.model.js';
-import { NvArticle } from '../model/novyaSupport.model.js';
+import { NvArticle, NvEscalation } from '../model/novyaSupport.model.js';
 import { NvDeveloperHelpRequest, NvDeveloperArticleFeedback } from '../model/developerHelp.model.js';
 import { NvTeamMember } from '../model/novyaTeam.model.js';
 import { requireStaffSlug, buildStaffExperienceCore, teamOnly } from './staffExperienceCore.js';
@@ -67,6 +67,25 @@ async function scopedChange(req, write=false) {
   assertId(req.params.id);const doc=await NvChangeDraft.findOne({_id:req.params.id,owner_id:{$in:staffIds(req)},service_id:{$in:await serviceIds(req)}});
   if(!doc || (write && !same(doc.owner_id,req.user._id)))throw new AppError(404,'Change draft not found');return doc;
 }
+// Spec 04: case -> escalation -> engineering -> returned result -> Support. Engineering gets
+// technical context only; customer communication and the case itself stay with Support.
+const openEngineering={targetTeam:'engineering',state:{$in:['escalated','in_review']}};
+// Engineering never needs a customer's number or name: drop phone numbers, and case titles from case links.
+const forEngineering=v=>redactTechnical(v)?.replace(/\d{4}-\d{2}-\d{2}|\+?\d[\d\s().-]{7,}\d/g,m=>/^\d{4}-\d{2}-\d{2}$/.test(m)?m:'[REDACTED]');
+const engineeringView=e=>({_id:e._id,esc_code:e.esc_code,title:forEngineering(e.title),priority:e.priority,state:e.state,summary:forEngineering(e.summary),createdAt:e.createdAt,updatedAt:e.updatedAt,decisionDueAt:e.decisionDueAt,
+  supportOwner:e.supportOwner_id?.name,evidence:(e.evidence||[]).map(x=>({kind:x.kind,label:forEngineering(x.kind==='case'?String(x.label||'').split(' · ')[0]:x.label)})),timeline:(e.timeline||[]).map(x=>({at:x.at,by:x.by,text:forEngineering(x.text)}))});
+const openEscalations=async()=>(await NvEscalation.find(openEngineering).populate('supportOwner_id','name').sort({createdAt:-1}).limit(100).lean()).map(engineeringView);
+r.get('/escalations',wrap(async(_req,res)=>ok(res,await openEscalations())));
+r.get('/escalations/:id',wrap(async(req,res)=>{assertId(req.params.id);const e=await NvEscalation.findOne({_id:req.params.id,targetTeam:'engineering'}).populate('supportOwner_id','name').lean();if(!e)throw new AppError(404,'Escalation not found');ok(res,engineeringView(e));}));
+async function updateEscalation(req,state,entry,action){
+  assertId(req.params.id);
+  const doc=await NvEscalation.findOneAndUpdate({_id:req.params.id,...openEngineering},{$set:{state,targetOwner_id:req.user._id},$push:{timeline:{text:entry,by:req.user.name}}},{returnDocument:'after'});
+  if(!doc)throw new AppError(409,'This escalation is no longer open for engineering');
+  await audit(req,action,doc);return engineeringView(doc.toObject());
+}
+r.post('/escalations/:id/note',wrap(async(req,res)=>ok(res,await updateEscalation(req,'in_review',text(redactTechnical(req.body.text),'Note',1000),'Engineering escalation note added'))));
+r.post('/escalations/:id/return',wrap(async(req,res)=>ok(res,await updateEscalation(req,'returned',`Engineering result: ${text(redactTechnical(req.body.text),'Result',1000)}`,'Engineering escalation returned to Support'))));
+
 async function overview(req) {
   const ids=await serviceIds(req),now=new Date(),end=new Date(now);end.setHours(23,59,59,999);
   const [services,work,changes,projects,events,incidents,deliveries]=await Promise.all([
@@ -77,8 +96,9 @@ async function overview(req) {
     NvIncident.find({$or:[{commander_id:req.user._id},{services:{$in:ids}}],status:{$nin:['resolved','postmortem','closed']}}).select('inc_code title status severity startedAt services').limit(20).lean(),
     NvDeliveryRequest.find({requested_by:req.user._id}).sort({updatedAt:-1}).limit(10).lean(),
   ]);
+  const escalations=await openEscalations();
   const active=work.filter(x=>OPEN.includes(x.status)),checks=changes.flatMap(x=>x.checks.filter(c=>c.revision===x.revision)),passed=checks.filter(x=>x.status==='passed').length;
-  return {refreshedAt:now,services,projects,incidents,changes,deliveries,tasks:active,
+  return {refreshedAt:now,services,projects,incidents,escalations,changes,deliveries,tasks:active,
     focus:{active:active.length,openReviews:changes.filter(x=>x.status==='in_review').length,inProgress:active.filter(x=>x.status==='in_progress').length,checksPassed:checks.length?Math.round(passed/checks.length*100):null,readiness:changes.length?Math.round(changes.filter(x=>x.status==='approved'&&x.review?.revision===x.revision).length/changes.length*100):null},
     buckets:{assigned:active.filter(x=>x.status==='todo').length,inProgress:active.filter(x=>x.status==='in_progress').length,inReview:changes.filter(x=>x.status==='in_review').length,blocked:active.filter(x=>x.status==='blocked').length,ready:changes.filter(x=>x.status==='approved').length},
     today:[...events.map(e=>({_id:e._id,title:e.title,subtitle:'Calendar',at:e.startsAt,href:'/calendar'})),...active.filter(x=>x.dueDate&&x.dueDate<=end).map(t=>({_id:t._id,title:t.title,subtitle:'Task',at:t.dueDate,href:`/tasks/${t._id}`}))].sort((a,b)=>new Date(a.at)-new Date(b.at)).slice(0,6),
@@ -198,8 +218,10 @@ r.get('/team/assignments',wrap(async(req,res)=>ok(res,await NvTask.find({assigne
 r.get('/team/projects',wrap(async(req,res)=>ok(res,await NvTeamProject.find(teamQuery(req)).lean())));
 r.post('/team/projects',wrap(async(req,res)=>{const members=Array.isArray(req.body.members)?req.body.members:[];if(members.some(m=>!req.teamIds.some(x=>same(m,x))))throw new AppError(403,'Project members must be direct reports');const services=Array.isArray(req.body.services)?req.body.services:[];for(const sid of services)await assertService(req,sid);const doc=await NvTeamProject.create({title:text(req.body.title,'Project title',200),description:String(req.body.description||'').slice(0,4000),lead_id:req.user._id,members,services,status:'new',priority:req.body.priority||'medium'});await audit(req,'Team project created',doc);ok(res,doc);}));
 r.patch('/team/projects/:id',wrap(async(req,res)=>{assertId(req.params.id);const doc=await NvTeamProject.findOneAndUpdate({_id:req.params.id,...teamQuery(req)},{$set:pick(req.body,['status','title','description','priority'])},{returnDocument:'after',runValidators:true});if(!doc)throw new AppError(404,'Project not found');await audit(req,'Team project updated',doc);ok(res,doc);}));
-r.get('/team/services',wrap(async(req,res)=>ok(res,await NvServiceOwnership.find(teamQuery(req)).populate('service_id','name status').populate('primary_id','name').populate('secondary_ids','name').lean())));
-r.get('/team/services/:id',wrap(async(req,res)=>{assertId(req.params.id);const doc=await NvServiceOwnership.findOne({_id:req.params.id,...teamQuery(req)}).populate('service_id','name status').populate('primary_id','name').populate('secondary_ids','name').lean();if(!doc)throw new AppError(404,'Ownership not found');ok(res,doc);}));
+// Same rule as Systems: without telemetry the stored status is not health evidence.
+const withHealth=doc=>doc.service_id&&!doc.service_id.lastCheckAt?{...doc,service_id:{...doc.service_id,status:'unknown'}}:doc;
+r.get('/team/services',wrap(async(req,res)=>ok(res,(await NvServiceOwnership.find(teamQuery(req)).populate('service_id','name status lastCheckAt').populate('primary_id','name').populate('secondary_ids','name').lean()).map(withHealth))));
+r.get('/team/services/:id',wrap(async(req,res)=>{assertId(req.params.id);const doc=await NvServiceOwnership.findOne({_id:req.params.id,...teamQuery(req)}).populate('service_id','name status lastCheckAt').populate('primary_id','name').populate('secondary_ids','name').lean();if(!doc)throw new AppError(404,'Ownership not found');ok(res,withHealth(doc));}));
 r.post('/team/services',wrap(async(req,res)=>{
   const b=req.body;assertId(b.service_id);await assertService(req,b.service_id);
   const secondary=Array.isArray(b.secondary_ids)?b.secondary_ids:[];for(const uid of [b.primary_id,...secondary])if(!req.teamIds.some(x=>same(x,uid)))throw new AppError(403,'Ownership must stay within the direct team');

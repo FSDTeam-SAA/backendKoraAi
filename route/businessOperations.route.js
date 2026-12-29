@@ -52,7 +52,7 @@ async function detailFields(t, body, taskId) {
   }
   return { priority, repeat, checklist, dependsOn, team: text(body.team, 120) };
 }
-r.get('/context', catchAsync(async (req, res) => send(res, { staff: await staffFor(req.tenant), ownerId: String(req.tenant.ownerId), locations: req.tenant.org.locations.map(l => ({ _id: String(l._id), name: l.name })), timezone: req.tenant.org.timezone || 'UTC' })));
+r.get('/context', catchAsync(async (req, res) => send(res, { staff: await staffFor(req.tenant), ownerId: String(req.tenant.ownerId), locations: req.tenant.org.locations.map(l => ({ _id: String(l._id), name: l.name })), timezone: (await User.findById(req.tenant.ownerId).select('timezone').lean())?.timezone || 'UTC' })));
 r.get('/customers/search', catchAsync(async (req, res) => {
   const query = text(req.query.q, 254); if (query.length < 3) return send(res, []); const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   send(res, await Customer.find({ owner_id: req.tenant.ownerId, $or: [{ name: { $regex: escaped, $options: 'i' } }, { email: query.toLowerCase() }, { phone: query }] }).select('name email phone').limit(5).lean());

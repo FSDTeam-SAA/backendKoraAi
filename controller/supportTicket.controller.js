@@ -5,6 +5,14 @@ import AppError from "../errors/AppError.js";
 import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/sendResponse.js";
 
+// A ticket is for staff and for the people it belongs to; internal notes are for staff only.
+const assertTicketAccess = (ticket, user) => {
+  if (user.role === "admin") return;
+  const mine = [ticket.created_by_partner_id, ticket.created_by_employee_id, ticket.assigned_to_owner_id]
+    .some((person) => person && String(person._id || person) === String(user._id));
+  if (!mine) throw new AppError(404, "Ticket not found");
+};
+
 // ─── createTicket ─────────────────────────────────────────────────────────────
 export const createTicket = catchAsync(async (req, res) => {
   const { subject, type, priority, description } = req.body;
@@ -84,6 +92,9 @@ export const getTicketById = catchAsync(async (req, res) => {
     .populate("replies.sender_id", "name profileImage role");
   if (!ticket) throw new AppError(404, "Ticket not found");
 
+  assertTicketAccess(ticket, req.user);
+  if (req.user.role !== "admin") ticket.replies = ticket.replies.filter((reply) => !reply.isInternal);
+
   sendResponse(res, {
     statusCode: 200,
     success: true,
@@ -135,10 +146,12 @@ export const replyToTicket = catchAsync(async (req, res) => {
   const ticket = await SupportTicket.findById(req.params.id);
   if (!ticket) throw new AppError(404, "Ticket not found");
 
+  assertTicketAccess(ticket, req.user);
+
   ticket.replies.push({
     sender_id: req.user._id,
     message,
-    isInternal: isInternal || false,
+    isInternal: req.user.role === "admin" && Boolean(isInternal),
   });
 
   if (ticket.status === "open") ticket.status = "in_progress";

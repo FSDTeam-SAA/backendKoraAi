@@ -8,6 +8,9 @@ import sendResponse from "../utils/sendResponse.js";
 import { uniqueTransactionId } from "../utils/commonMethod.js";
 import { logAudit } from "../utils/novyaHelpers.js";
 
+// Money owed to or received by the business; expenses and refunds are not income.
+const INCOME = ["invoice", "payment"];
+
 // ─── getAccountingDashboard ───────────────────────────────────────────────────
 export const getAccountingDashboard = catchAsync(async (req, res) => {
   const ownerId = req.user._id;
@@ -28,6 +31,7 @@ export const getAccountingDashboard = catchAsync(async (req, res) => {
         {
           $match: {
             owner_id: ownerId,
+            type: { $in: INCOME },
             status: "paid",
             transaction_date: { $gte: today, $lte: todayEnd },
           },
@@ -38,6 +42,7 @@ export const getAccountingDashboard = catchAsync(async (req, res) => {
         {
           $match: {
             owner_id: ownerId,
+            type: { $in: INCOME },
             status: "paid",
             transaction_date: { $gte: weekStart },
           },
@@ -48,6 +53,7 @@ export const getAccountingDashboard = catchAsync(async (req, res) => {
         {
           $match: {
             owner_id: ownerId,
+            type: { $in: INCOME },
             status: "paid",
             transaction_date: { $gte: monthStart },
           },
@@ -58,6 +64,7 @@ export const getAccountingDashboard = catchAsync(async (req, res) => {
         {
           $match: {
             owner_id: ownerId,
+            type: "invoice",
             status: { $in: ["pending", "overdue"] },
           },
         },
@@ -73,7 +80,7 @@ export const getAccountingDashboard = catchAsync(async (req, res) => {
 
   // Payment overview breakdown
   const paymentBreakdown = await Accounting.aggregate([
-    { $match: { owner_id: ownerId } },
+    { $match: { owner_id: ownerId, type: { $in: INCOME } } },
     { $group: { _id: "$status", total: { $sum: "$amount" } } },
   ]);
 
@@ -176,10 +183,10 @@ export const createInvoice = catchAsync(async (req, res) => {
     appointment_id: appointment_id || null,
   });
 
-  // Update customer total spend
-  if (customer_id) {
+  // Update customer total spend (a refund gives money back)
+  if (customer_id && invoice.type !== "expense") {
     await Customer.findByIdAndUpdate(customer_id, {
-      $inc: { totalSpend: amount },
+      $inc: { totalSpend: invoice.type === "refund" ? -invoice.amount : invoice.amount },
     });
   }
 
@@ -297,6 +304,7 @@ export const getRevenueOverview = catchAsync(async (req, res) => {
     {
       $match: {
         owner_id: req.user._id,
+        type: { $in: INCOME },
         status: "paid",
         transaction_date: { $gte: startDate },
       },
